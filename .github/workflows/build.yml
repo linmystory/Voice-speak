@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Có commit mới đẩy lên khi bản trước còn đang build -> huỷ bản cũ, tránh tốn phút Actions.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,89 +22,59 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Lấy mã nguồn từ repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
+      # Node 26 là bản LTS đang hoạt động (Active LTS từ 28/10/2026, hỗ trợ tới 4/2029 — theo lịch
+      # chính thức nodejs/Release). Capacitor CLI 8.x yêu cầu Node >= 22 và đã được chạy thử đủ
+      # chuỗi `npm ci` -> `cap add android` -> `cap sync` trên cả Node 24 lẫn Node 26.
+      # Nếu một bản Node mới gây lỗi lạ, đổi tạm về 24.
       - name: Cài Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
 
       - name: Cài Java (bắt buộc cho Gradle/Android)
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
 
+      # `npm ci` cài ĐÚNG các phiên bản đã khóa trong package-lock.json (build lặp lại được),
+      # khác với `npm install` có thể âm thầm kéo bản mới hơn.
       - name: Cài các gói phụ thuộc (Capacitor)
-        run: npm install
+        run: npm ci
+
+      # Kiểm thử TRƯỚC khi build để lỗi logic bị chặn sớm, không phải đợi cả quá trình Gradle.
+      - name: Kiểm thử logic âm thanh (Java thuần)
+        run: npm run test:java
+
+      - name: Kiểm thử giao diện (jsdom)
+        run: npm run test:ui
 
       - name: Thêm nền tảng Android vào project Capacitor
         run: npx cap add android
 
-      - name: Đặt minSdkVersion = 29 (chỉ hỗ trợ Android 10 trở lên)
-        # Bản này bỏ toàn bộ code xử lý lưu trữ kiểu cũ (WRITE_EXTERNAL_STORAGE +
-        # FileProvider) cho Android 9 trở xuống, chỉ dùng MediaStore/scoped storage
-        # của Android 10+. Do đó BẮT BUỘC nâng minSdkVersion để chặn cài trên máy
-        # cũ hơn — nếu không, tính năng "Lưu âm thanh" sẽ báo lỗi lúc chạy (không
-        # crash cứng, nhưng không dùng được) trên các máy Android 9 trở xuống.
-        # (compileSdkVersion/targetSdkVersion đã tự động = 36 theo template mặc
-        # định của Capacitor 8 — đáp ứng đúng yêu cầu targetSdk 36 của Google Play
-        # có hiệu lực từ 31/8/2026, không cần sed riêng cho 2 giá trị này.)
-        run: sed -i 's/minSdkVersion = [0-9]\+/minSdkVersion = 29/' android/variables.gradle
-
-      - name: Khai báo quyền nhìn thấy TẤT CẢ bộ đọc TTS đã cài + quyền WAKE_LOCK
-        # NGUYÊN NHÂN GỐC của lỗi "không lấy được hết giọng đọc đã cài trên máy":
-        # Từ Android 11 (API 30), hệ thống ẩn bớt danh sách app/dịch vụ khác với
-        # app của mình (package visibility) trừ khi app khai báo rõ mình cần
-        # thấy loại dịch vụ nào qua thẻ <queries> trong AndroidManifest.xml.
-        # TextToSpeech.getEngines() (hàm plugin đang dùng để liệt kê bộ đọc)
-        # chạy nội bộ bằng cách hỏi PackageManager tìm mọi service khai báo
-        # intent-filter "android.intent.action.TTS_SERVICE". Thiếu <queries>
-        # này, PackageManager chỉ trả về những gì "nhìn thấy mặc định" (thường
-        # chỉ có Google TTS/engine mặc định hệ thống) — các bộ đọc khác người
-        # dùng đã cài (Samsung TTS, engine hãng thứ 3, v.v.) bị ẩn đi hoàn
-        # toàn, dẫn đến app không sao lấy được voices của chúng dù đã cài.
-        #
-        # QUYỀN WAKE_LOCK: cần để TtsFileSaverPlugin.kt giữ CPU thức (PARTIAL_
-        # WAKE_LOCK) trong suốt phiên đọc dài — nếu không có quyền này, khi
-        # người dùng khóa màn hình giữa lúc đang đọc, Android có thể đưa CPU
-        # vào Doze làm luồng đọc bị treo, gây audio ngắt giữa chừng. Đây là
-        # quyền "normal" (không nguy hiểm), chỉ cần khai báo trong manifest,
-        # KHÔNG cần xin runtime.
-        #
-        # Cả 2 đều chèn ngay sau thẻ <manifest ...> mở đầu, làm sibling của
-        # <application>, TRƯỚC khi cap sync/build.
-        run: |
-          sed -i '/<manifest /a\    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>' android/app/src/main/AndroidManifest.xml
-          echo "----- AndroidManifest.xml sau khi vá -----"
-          cat android/app/src/main/AndroidManifest.xml
-
-      - name: Bật hỗ trợ biên dịch Kotlin cho project Android
-        run: |
-          sed -i '0,/dependencies {/{s/dependencies {/dependencies {\n        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20"/}' android/build.gradle
-          sed -i "s/apply plugin: 'com.android.application'/apply plugin: 'com.android.application'\napply plugin: 'kotlin-android'/" android/app/build.gradle
-          sed -i '0,/dependencies {/{s/dependencies {/dependencies {\n    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.20"/}' android/app/build.gradle
-
-      - name: Đặt versionCode / versionName theo số lần chạy workflow
-        # Google Play từ chối AAB có versionCode không lớn hơn bản đã tải lên trước đó.
-        # Template Capacitor luôn đặt versionCode 1 nên chỉ đẩy lên Play được ĐÚNG MỘT lần.
-        # github.run_number tăng dần sau mỗi lần chạy nên luôn hợp lệ. Giữ nguyên cú pháp
-        # (có/không dấu "=") của dòng gốc; nếu không tìm thấy dòng nào thì chỉ in cảnh báo.
+      # Toàn bộ việc vá project Android nằm trong scripts/patch_android.py (đọc file đó để biết
+      # chi tiết và lý do từng bước). Khác với chuỗi `sed` trước đây, script KIỂM TRA mọi điểm neo:
+      # nếu template của Capacitor đổi cấu trúc thì build DỪNG với thông báo rõ, thay vì âm thầm
+      # build ra app thiếu quyền/thiếu plugin. Các việc nó làm:
+      #   - minSdkVersion = 29 (chỉ hỗ trợ Android 10 trở lên: bản này bỏ code lưu trữ kiểu cũ,
+      #     chỉ dùng MediaStore/scoped storage; targetSdk/compileSdk đã là 36 theo template
+      #     Capacitor 8, đáp ứng yêu cầu targetSdk 36 của Google Play từ 31/8/2026)
+      #   - khai báo <queries> TTS_SERVICE (nếu thiếu, từ Android 11 app không thấy hết bộ đọc đã cài)
+      #   - quyền WAKE_LOCK + dịch vụ nền mediaPlayback (giữ app sống khi khóa màn hình lúc đang đọc)
+      #   - bật Kotlin (kotlin-gradle-plugin, kotlin-android, kotlin-stdlib) cho plugin native
+      #   - versionCode / versionName theo số lần chạy workflow (Google Play từ chối AAB có
+      #     versionCode không lớn hơn bản đã tải lên; github.run_number luôn tăng dần)
+      #   - màu nền cửa sổ khớp giao diện tối của app (dải dưới thanh trạng thái/điều hướng)
+      #   - chép các file trong native-plugin/ vào project Android
+      - name: Vá project Android và chép plugin native
         env:
           RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          sed -i -E "s/(versionCode[[:space:]]*=?[[:space:]]*)[0-9]+/\1${RUN_NUMBER}/" android/app/build.gradle
-          sed -i -E "s/(versionName[[:space:]]*=?[[:space:]]*)\"[^\"]*\"/\1\"1.0.${RUN_NUMBER}\"/" android/app/build.gradle
-          grep -n -E "versionCode|versionName" android/app/build.gradle || echo "::warning::Không thấy versionCode/versionName trong android/app/build.gradle"
+        run: python3 scripts/patch_android.py --version-code "$RUN_NUMBER" --version-name "1.0.$RUN_NUMBER"
 
-      - name: Copy plugin native (Kotlin) vào project Android
-        run: |
-          mkdir -p android/app/src/main/java/com/docdoc/app
-          cp native-plugin/TtsFileSaverPlugin.kt android/app/src/main/java/com/docdoc/app/TtsFileSaverPlugin.kt
-          cp native-plugin/WavPcmConverter.java android/app/src/main/java/com/docdoc/app/WavPcmConverter.java
-          cp native-plugin/SoftwareSpeed.java android/app/src/main/java/com/docdoc/app/SoftwareSpeed.java
-          cp native-plugin/SpeedAudioPlayer.java android/app/src/main/java/com/docdoc/app/SpeedAudioPlayer.java
-          cp native-plugin/MainActivity.java android/app/src/main/java/com/docdoc/app/MainActivity.java
+      - name: In AndroidManifest.xml sau khi vá (để dễ kiểm tra trong log)
+        run: cat android/app/src/main/AndroidManifest.xml
 
       - name: Đồng bộ Capacitor
         run: npx cap sync android
@@ -111,7 +86,7 @@ jobs:
           ./gradlew assembleDebug
 
       - name: Tải APK lên làm "Artifact" để tải về
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: app-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -128,13 +103,11 @@ jobs:
       # khẩu ký vào code vì mọi giá trị đều lấy từ GitHub Secrets, không hề
       # xuất hiện trong log (GitHub tự động che secret trong output).
       # ------------------------------------------------------------------
-      # LỖI ĐÃ SỬA: bản cũ dùng `if: ${{ secrets.KEYSTORE_BASE64 != '' }}`. GitHub
-      # Actions KHÔNG cho dùng ngữ cảnh `secrets` trong `if:` của step — file
-      # workflow bị báo "Unrecognized named-value: 'secrets'" và KHÔNG CHẠY được
-      # (kể cả bản debug). Cách đúng: đọc secret qua `env` của 1 step, ghi cờ vào
-      # $GITHUB_OUTPUT rồi các step sau kiểm tra cờ đó bằng
-      # `steps.signing.outputs.enabled`. Kiểm tra đủ cả 4 secret (bản cũ chỉ kiểm
-      # tra KEYSTORE_BASE64 nên thiếu mật khẩu là build release chết giữa chừng).
+      # LƯU Ý: GitHub Actions KHÔNG cho dùng ngữ cảnh `secrets` trong `if:` của
+      # step ("Unrecognized named-value: 'secrets'"). Cách đúng: đọc secret qua
+      # `env` của 1 step, ghi cờ vào $GITHUB_OUTPUT rồi các step sau kiểm tra cờ
+      # đó bằng `steps.signing.outputs.enabled`. Kiểm tra đủ cả 4 secret để thiếu
+      # mật khẩu không làm build release chết giữa chừng.
       - name: Kiểm tra đã cấu hình đủ secret ký release chưa
         id: signing
         env:
@@ -175,7 +148,7 @@ jobs:
 
       - name: Tải APK + AAB bản release lên làm "Artifact"
         if: steps.signing.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: app-release-signed
           path: |
