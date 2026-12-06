@@ -1,89 +1,13 @@
 name: Giải nén file .zip
 
-# ============================================================================
-# CÁCH DÙNG (làm được hoàn toàn trên điện thoại)
-#   1. Đặt file này vào repo với đường dẫn:  .github/workflows/giai-nen-zip.yml
-#        (GitHub > Add file > Create new file > gõ đúng tên file ở trên
-#         > dán nội dung > Commit changes)
-#   2. Tải file .zip dự án lên THƯ MỤC GỐC của repo:
-#        GitHub > Add file > Upload files > chọn .zip
-#        > chọn "Commit directly to the main branch" > Commit changes
-#   3. Workflow này tự chạy (tab Actions): giải nén vào repo, XOÁ file .zip đó
-#      và mọi file .zip cũ còn sót ở thư mục gốc, XOÁ các file DƯ trong repo so
-#      với .zip (xem mục ĐỒNG BỘ bên dưới), commit lại, rồi chạy "Build Android APK".
+# Tải file .zip dự án lên THƯ MỤC GỐC của repo (Add file > Upload files > chọn "Commit directly to the
+# main branch"): workflow này tự giải nén, xoá .zip, đồng bộ (xoá file dư), commit lại rồi chạy
+# "Build Android APK". Chạy tay: tab Actions > "Giải nén file .zip" > Run workflow (có các tuỳ chọn bên dưới).
 #
-# CÓ THỂ CHẠY TAY: tab Actions > "Giải nén file .zip" > Run workflow
-#   (nhập đường dẫn .zip nếu nó không nằm ở thư mục gốc; có công tắc riêng cho
-#   việc xoá .zip vừa giải nén, xoá .zip cũ và xử lý file dư).
-#
-# VỀ VIỆC XOÁ FILE .ZIP
-#   - Xoá file .zip VỪA giải nén: mặc định BẬT. Chỉ xoá khi giải nén thành công;
-#     nếu có lỗi thì giữ nguyên mọi file để bạn xem lại.
-#   - Xoá các file .zip CŨ khác còn nằm ở thư mục gốc (của các lần tải trước):
-#     mặc định BẬT, cũng chỉ làm khi giải nén thành công.
-#   - Muốn GIỮ một file .zip: đặt tên bắt đầu bằng  giu-  (ví dụ
-#     giu-ban-sao-luu.zip) hoặc để trong thư mục con. File  giu-*.zip  không bao
-#     giờ bị giải nén hay bị xoá. .zip trong thư mục con không bao giờ bị xoá.
-#   - "Xoá" nghĩa là xoá khỏi nhánh hiện tại của repo. File vẫn còn trong LỊCH SỬ
-#     git (xem/khôi phục ở tab Commits); workflow này không thể xoá lịch sử.
-#
-# VỀ FILE TRONG .github/workflows/ (QUAN TRỌNG)
-#   GitHub KHÔNG cho GITHUB_TOKEN mặc định tạo/sửa file trong .github/workflows/
-#   (báo "refusing to allow a GitHub App to create or update workflow ... without
-#   `workflows` permission"). Vì vậy:
-#   - KHÔNG có REPO_PAT: workflow giải nén MỌI file KHÁC. Các file workflow có
-#     nội dung khác bản trong repo thì CHƯA ghi đè được; bản mới của chúng được
-#     lưu ở  .github/workflows-pending/  (thư mục này GITHUB_TOKEN được phép
-#     ghi) để bạn mở ra sao chép ngay trên GitHub — không cần mở file .zip. Cách
-#     làm được ghi trong phần Summary của lần chạy (tab Actions > lần chạy >
-#     Summary): chép nội dung rồi dán vào file cùng tên trong .github/workflows/
-#     > Commit changes. Lần đó workflow KHÔNG tự chạy build (vì build sẽ dùng
-#     workflow cũ); bạn commit xong thì GitHub tự chạy build.
-#   - CÓ REPO_PAT (làm 1 lần, về sau mọi thứ tự động kể cả file workflow):
-#       a. GitHub > ảnh đại diện > Settings > Developer settings >
-#          Personal access tokens > Fine-grained tokens > Generate new token
-#       b. Repository access: Only select repositories > chọn repo này
-#       c. Repository permissions: Contents = Read and write,
-#          Workflows = Read and write > Generate token > sao chép token
-#       d. Mở repo > Settings > Secrets and variables > Actions >
-#          New repository secret > Name: REPO_PAT > dán token > Add secret
-#     (Tên mục có thể khác đôi chút tuỳ giao diện GitHub. Token có hạn dùng: hết
-#      hạn thì tạo token mới và cập nhật lại secret.)
-#
-# LƯU Ý
-#   - Repo tạo bằng Fork: vào tab Actions và bấm bật workflow trước.
-#   - Repo trống: tạo file workflow này TRƯỚC (bước 1) rồi mới tải .zip (bước 2).
-#   - Nhánh bật bảo vệ (branch protection) có thể chặn bot đẩy commit.
-#   - .zip chỉ có MỘT thư mục ngoài cùng (ví dụ my-app/...): nếu repo CHƯA có thư
-#     mục đó thì nó được coi là vỏ bọc và bị bỏ đi; nếu repo ĐÃ có thì giữ nguyên
-#     (vì đó là thư mục dự án thật). Chạy tay có thể ép bằng strip_top_folder.
-#
-# ĐỒNG BỘ: XOÁ FILE DƯ (có trong repo nhưng KHÔNG có trong .zip mới)
-#   Mặc định BẬT: sau khi giải nén, repo được làm cho GIỐNG .zip bằng cách xoá các
-#   file dư (ví dụ file đã bị bỏ ở phiên bản mới). Các lớp an toàn:
-#   - KHÔNG BAO GIỜ tự xoá: mọi file .zip; mọi file trong .github/workflows/ và
-#     .github/workflows-pending/ (kể cả chính workflow này); README*, LICENSE*,
-#     LICENCE*, COPYING* ở thư mục gốc; và file .giu-lai.
-#   - Tự bảo vệ thêm: tạo file  .giu-lai  ở thư mục gốc, mỗi dòng một mẫu (dòng
-#     bắt đầu bằng # là chú thích). Ví dụ:
-#         docs/          <- cả thư mục docs
-#         *.md           <- mọi file .md ở bất kỳ đâu
-#         ghi-chu.txt    <- file tên này (ở bất kỳ đâu)
-#   - CHẶN XOÁ HÀNG LOẠT: nếu số file dư > 3 và nhiều hơn MỘT NỬA số file đang
-#     có (hoặc > 200 file) thì KHÔNG xoá gì (vẫn giải nén bình thường) và báo
-#     trong Summary — thường do .zip chỉ chứa MỘT PHẦN dự án. Nếu đúng ý bạn:
-#     chạy tay, chọn sync_mode = xoa và bật force_delete.
-#   - Lần này chỉ muốn thêm/ghi đè, không xoá gì: đặt tên .zip bắt đầu bằng
-#     them-  (ví dụ them-ban-cap-nhat.zip).
-#   - Chạy tay có sync_mode:  xoa (mặc định) | xem-truoc (chỉ liệt kê file dư
-#     trong Summary, chưa xoá gì — nên dùng thử lần đầu) | khong (không đụng
-#     tới file dư).
-#   - File bị xoá vẫn còn trong LỊCH SỬ git (khôi phục ở tab Commits).
-#
-# ĐIỀU WORKFLOW NÀY KHÔNG LÀM
-#   - Không tự giải nén .zip nằm trong thư mục con khi kích hoạt tự động (chỉ
-#     .zip ở thư mục gốc); muốn xử lý .zip trong thư mục con hãy chạy tay.
-# ============================================================================
+# File này cố ý NGẮN để dán được trên điện thoại. Toàn bộ logic và hướng dẫn chi tiết (các lớp an toàn khi
+# xoá file dư, .giu-lai, them-, giu-, REPO_PAT...) nằm trong scripts/giai_nen_zip.py và được cập nhật cùng
+# các file .zip. Lần đầu, nếu repo chưa có script đó, workflow tự lấy nó từ file .zip (.zip phải chứa
+# scripts/giai_nen_zip.py).
 
 on:
   push:
@@ -160,231 +84,71 @@ jobs:
           INPUT_FORCE_DELETE: ${{ inputs.force_delete }}
         run: |
           python3 - <<'PY'
-          import fnmatch, json, os, stat, subprocess, sys, zipfile
-          from pathlib import Path
-
-          ROOT = Path.cwd().resolve()
-          EVENT = os.environ.get("GITHUB_EVENT_NAME", "")
-          HAVE_PAT = bool(os.environ.get("REPO_PAT"))
-          ZIP_INPUT = os.environ.get("INPUT_ZIP_PATH", "").strip()
-          STRIP = (os.environ.get("INPUT_STRIP") or "auto").strip().lower()
-          DELETE_ZIP = (os.environ.get("INPUT_DELETE_ZIP") or "true").strip().lower() != "false"
-          DELETE_OLD = (os.environ.get("INPUT_DELETE_OLD") or "true").strip().lower() != "false"
-          KEEP_PREFIX = "giu-"  # .zip có tên bắt đầu bằng "giu-": không giải nén, không xoá
-          SYNC = (os.environ.get("INPUT_SYNC") or "xoa").strip().lower()
-          FORCE = (os.environ.get("INPUT_FORCE_DELETE") or "false").strip().lower() == "true"
-          ADD_ONLY_PREFIX = "them-"  # .zip tên bắt đầu bằng "them-": chỉ thêm/ghi đè, KHÔNG xoá file dư
-          PROTECT_FILE = ".giu-lai"  # danh sách mẫu file/thư mục không bao giờ bị xoá khi đồng bộ
-          PROTECT_ROOT_PREFIXES = ("readme", "license", "licence", "copying")
-          MAX_DELETE_ABS = 200  # xoá nhiều hơn số này trong một lần: coi là bất thường, chặn
-          SAFE_DELETE_FREE = 3  # xoá tới chừng này file thì luôn cho phép (dọn vài file bị bỏ ở bản mới)
-          MAX_TOTAL = int(os.environ.get("MAX_TOTAL_MB", "400")) * 1024 * 1024  # chống "zip bomb"
-          MAX_FILE = 95 * 1024 * 1024  # GitHub từ chối file lớn hơn 100 MB
-          WORKFLOW_DIR = ".github/workflows/"
-          PENDING_DIR = ".github/workflows-pending/"  # nơi lưu bản MỚI của file workflow chưa ghi đè được
-          SELF_PATH = WORKFLOW_DIR + "giai-nen-zip.yml"  # chính workflow này
-          _wf_ref = os.environ.get("GITHUB_WORKFLOW_REF", "")
-          if WORKFLOW_DIR in _wf_ref:
-              SELF_PATH = WORKFLOW_DIR + _wf_ref.split(WORKFLOW_DIR, 1)[1].split("@", 1)[0]
-          # Thư mục bọc ngoài có tên thuộc danh sách này là thư mục của dự án, KHÔNG phải vỏ bọc -> không bỏ.
-          RESERVED_TOP = {"www", "native-plugin", "scripts", "tests", ".github", "android", "node_modules"}
-          JUNK = {".ds_store", "thumbs.db"}
-
-          out = open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8")
-          summary = open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8")
-
-
-          def log(msg):
-              print(msg, flush=True)
-
-
-          def fail(msg):
-              print("::error::" + msg, flush=True)
-              summary.write("### Giải nén thất bại\n\n" + msg + "\n")
-              summary.flush()
-              sys.exit(1)
-
-
-          def is_zip_name(n):
-              return n.lower().endswith(".zip")
-
-
-          def load_protect_patterns():
-              """Đọc .giu-lai: mỗi dòng một mẫu; dòng trống và dòng bắt đầu bằng # bị bỏ qua."""
-              p = ROOT / PROTECT_FILE
-              pats = []
-              if p.is_file():
-                  for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-                      line = line.strip().replace("\\", "/").lstrip("/")
-                      if line and not line.startswith("#"):
-                          pats.append(line)
-              return pats
-
-
-          def is_protected(path, pats):
-              """File KHÔNG BAO GIỜ bị xoá khi đồng bộ."""
-              low = path.lower()
-              if path == ".git" or path.startswith(".git/"):
-                  return True
-              if path.startswith(WORKFLOW_DIR) or path.startswith(PENDING_DIR):
-                  return True
-              if low.endswith(".zip"):
-                  return True  # .zip do quy tắc dọn .zip riêng (giu-, delete_old_zips) quyết định
-              if "/" not in path and (low.startswith(PROTECT_ROOT_PREFIXES) or low == PROTECT_FILE):
-                  return True
-              base = path.rsplit("/", 1)[-1]
-              for pat in pats:
-                  if pat.endswith("/"):
-                      if path.startswith(pat):
-                          return True
-                  elif fnmatch.fnmatchcase(path, pat) or fnmatch.fnmatchcase(base, pat):
-                      return True
-              return False
-
-
-          def tracked_paths():
-              res = subprocess.run(["git", "ls-files", "-z"], capture_output=True)
-              if res.returncode != 0:
-                  fail("Không đọc được danh sách file trong repo (git ls-files).")
-              return [os.fsdecode(b) for b in res.stdout.split(b"\0") if b]
-
-
-          TRACKED = tracked_paths()  # các file đang được git theo dõi, lúc bắt đầu chạy
-
-
-          def repo_has_dir(name):
-              prefix = name + "/"
-              return any(p.startswith(prefix) for p in TRACKED)
-
-
-          def find_zips():
-              if EVENT == "workflow_dispatch":
-                  if ZIP_INPUT:
-                      return [ZIP_INPUT]  # nhập đích danh thì xử lý, kể cả tên bắt đầu bằng giu-
-                  return sorted(p.name for p in ROOT.iterdir()
-                                if p.is_file() and is_zip_name(p.name) and not p.name.lower().startswith(KEEP_PREFIX))
-              # push: chỉ lấy .zip ở thư mục gốc được THÊM/SỬA trong lần push này (không đụng tới
-              # file .zip cũ còn nằm trong repo, tránh giải nén đè lên bản bạn đã chỉnh sửa).
-              try:
-                  with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
-                      payload = json.load(f)
-              except Exception:
-                  payload = {}
-              names = set()
-              for commit in payload.get("commits", []):
-                  for n in list(commit.get("added", [])) + list(commit.get("modified", [])):
-                      if "/" not in n and is_zip_name(n) and not n.lower().startswith(KEEP_PREFIX):
-                          names.add(n)
-              # .zip có thể đã bị xoá ở commit sau trong cùng lần push -> bỏ qua thay vì báo lỗi.
-              existing = sorted(n for n in names if (ROOT / n).is_file())
-              for n in sorted(set(names) - set(existing)):
-                  log(f"Bỏ qua {n}: file không còn trong repo (đã bị xoá trong cùng lần push).")
-              return existing
-
-
-          def plan(zpath):
-              """Đọc và KIỂM TRA toàn bộ .zip trước khi ghi bất cứ thứ gì (không giải nén dở dang)."""
-              try:
-                  zf = zipfile.ZipFile(zpath)
-              except (zipfile.BadZipFile, OSError) as e:
-                  fail(f"{zpath.name}: không đọc được như một file .zip hợp lệ ({e}).")
-              bad = zf.testzip()
-              if bad:
-                  fail(f"{zpath.name}: file '{bad}' bên trong bị hỏng (sai CRC). Hãy tải lại .zip rồi thử lại.")
-              entries, total, skipped_links = [], 0, 0
-              for info in zf.infolist():
-                  raw = info.filename.replace("\\", "/")
-                  if raw.startswith("/") or (len(raw) > 1 and raw[1] == ":"):
-                      fail(f"{zpath.name}: đường dẫn tuyệt đối không an toàn: {info.filename}")
-                  parts = [p for p in raw.split("/") if p not in ("", ".")]
-                  if not parts:
-                      continue
-                  if ".." in parts:
-                      fail(f"{zpath.name}: đường dẫn thoát ra ngoài thư mục (zip-slip): {info.filename}")
-                  if any(p.lower() == ".git" for p in parts):
-                      fail(f"{zpath.name}: không được ghi vào thư mục .git: {info.filename}")
-                  if parts[0] == "__MACOSX" or parts[-1].lower() in JUNK:
-                      continue
-                  mode = (info.external_attr >> 16) & 0xFFFF
-                  if stat.S_ISLNK(mode):
-                      skipped_links += 1  # liên kết tượng trưng: bỏ qua cho an toàn
-                      continue
-                  if info.is_dir():
-                      continue
-                  if info.file_size > MAX_FILE:
-                      fail(f"{zpath.name}: '{info.filename}' lớn hơn 95 MB, GitHub sẽ từ chối.")
-                  total += info.file_size
-                  entries.append((parts, info, mode))
-              if total > MAX_TOTAL:
-                  fail(f"{zpath.name}: dung lượng sau khi giải nén ({total // 1048576} MB) vượt giới hạn {MAX_TOTAL // 1048576} MB.")
-              if not entries:
-                  fail(f"{zpath.name}: file .zip rỗng (không có file nào để giải nén).")
-
-              # Bỏ thư mục bọc ngoài duy nhất (ví dụ "my-app/...") nếu phù hợp.
-              tops = {p[0] for p, _, _ in entries}
-              has_root_files = any(len(p) == 1 for p, _, _ in entries)
-              strip = False
-              if len(tops) == 1 and not has_root_files:
-                  only = next(iter(tops))
-                  if STRIP == "yes":
-                      strip = True
-                  elif STRIP == "auto" and only.lower() not in RESERVED_TOP:
-                      # Nếu repo ĐÃ có thư mục cùng tên thì đó là thư mục dự án thật chứ không phải vỏ bọc
-                      # (bỏ đi sẽ đổ file ra thư mục gốc và khiến phần còn lại bị coi là "dư").
-                      if repo_has_dir(only):
-                          log(f"  Giữ thư mục '{only}/' vì repo đã có thư mục này (không coi là vỏ bọc).")
-                      else:
-                          strip = True
-                  if strip:
-                      log(f"  Đã bỏ thư mục bọc ngoài '{only}/' của .zip.")
-              elif STRIP == "yes":
-                  log(f"{zpath.name}: không có đúng 1 thư mục bọc ngoài, giữ nguyên cấu trúc.")
-              targets = [((p[1:] if strip else p), info, mode) for p, info, mode in entries]
-              return zf, targets, strip, skipped_links
-
-
-          zips = find_zips()
-          if not zips:
-              log("Không có file .zip mới ở thư mục gốc trong lần chạy này -> không có gì để giải nén.")
-              out.write("found=false\n")
+          import glob, os, sys, zipfile
+          if os.path.isfile("scripts/giai_nen_zip.py"):
               sys.exit(0)
+          print("Repo chưa có scripts/giai_nen_zip.py -> thử lấy từ các file .zip.")
+          for z in sorted(glob.glob("*.zip") + glob.glob("*.ZIP")):
+              try:
+                  with zipfile.ZipFile(z) as zf:
+                      for n in zf.namelist():
+                          parts = n.replace("\\", "/").split("/")
+                          if parts[-2:] == ["scripts", "giai_nen_zip.py"] and ".." not in parts:
+                              os.makedirs("scripts", exist_ok=True)
+                              with open("scripts/giai_nen_zip.py", "wb") as f:
+                                  f.write(zf.read(n))
+                              print("Đã lấy scripts/giai_nen_zip.py từ " + z)
+                              sys.exit(0)
+              except zipfile.BadZipFile:
+                  pass
+          print("::error::Repo chưa có scripts/giai_nen_zip.py và các file .zip cũng không chứa nó. "
+                "Hãy tải lên bản .zip dự án mới nhất (trong đó có thư mục scripts/ với file giai_nen_zip.py).")
+          sys.exit(1)
+          PY
+          python3 scripts/giai_nen_zip.py
 
-          extracted = unchanged = skipped_wf = 0
-          skipped_wf_list = []      # file workflow bắt buộc phải cập nhật tay (chặn tự chạy build)
-          optional_wf_list = []     # bản mới của chính giai-nen-zip.yml (không bắt buộc, không chặn build)
-          done_names = []
-          expected = set()  # mọi đường dẫn (sau khi bỏ thư mục bọc) mà các .zip vừa giải nén chứa
-          for name in zips:
-              zpath = (ROOT / name).resolve()
-              if ROOT not in zpath.parents or not zpath.is_file():
-                  fail(f"Không thấy file .zip '{name}' trong repo (đường dẫn phải nằm trong repo).")
-              log(f"== {name} ==")
-              zf, targets, strip, links = plan(zpath)
-              if links:
-                  log(f"  Bỏ qua {links} liên kết tượng trưng (symlink).")
-              for rel, info, mode in targets:
-                  rel_str = "/".join(rel)
-                  expected.add(rel_str)
-                  dest = (ROOT / Path(*rel)).resolve()
-                  if dest != ROOT and ROOT not in dest.parents:
-                      fail(f"{name}: '{rel_str}' trỏ ra ngoài thư mục repo.")
-                  data = zf.read(info)
-                  same = dest.is_file() and dest.read_bytes() == data
-                  if rel_str.startswith(WORKFLOW_DIR):
-                      pending = ROOT / PENDING_DIR / rel_str[len(WORKFLOW_DIR):]
-                      if not HAVE_PAT:
-                          # Token mặc định KHÔNG được phép đẩy file trong .github/workflows/ lên GitHub.
-                          if same:
-                              if pending.is_file():
-                                  pending.unlink()
-                                  log(f"  Đã dọn bản chờ cập nhật (hai bản đã giống nhau): {PENDING_DIR}{rel_str[len(WORKFLOW_DIR):]}")
-                              continue
-                          # Lưu bản mới vào thư mục chờ để người dùng sao chép được ngay trên GitHub.
-                          pending.parent.mkdir(parents=True, exist_ok=True)
-                          pending.write_bytes(data)
-                          if rel_str == SELF_PATH:
-                              optional_wf_list.append(rel_str)
-                          else:
-                              skipped_wf += 1
-                              skipped_wf_list.append(rel_str)
-           
+      - name: Commit và đẩy các file đã giải nén lên repo
+        id: commit
+        if: steps.unzip.outputs.found == 'true'
+        env:
+          ZIP_LIST: ${{ steps.unzip.outputs.zips }}
+          DELETED_COUNT: ${{ steps.unzip.outputs.deleted }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "Không có thay đổi nào để commit (nội dung .zip đã có sẵn trong repo)."
+            exit 0
+          fi
+          MSG="Giải nén ${ZIP_LIST} (tự động)"
+          if [ "${DELETED_COUNT:-0}" != "0" ]; then
+            MSG="${MSG}; xoá ${DELETED_COUNT} file dư"
+          fi
+          git commit -q -m "$MSG"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Đẩy lên thất bại (lần ${attempt}/3), đồng bộ lại với nhánh rồi thử lại..."
+            git pull --rebase origin "${GITHUB_REF_NAME}" || break
+          done
+          echo "::error::Không đẩy được commit lên nhánh ${GITHUB_REF_NAME}. Nếu nhánh được bảo vệ (branch protection) thì cần cho phép github-actions[bot] đẩy trực tiếp."
+          exit 1
+
+      # Commit do GITHUB_TOKEN đẩy lên KHÔNG tự kích hoạt workflow khác (GitHub chặn để tránh vòng lặp),
+      # nên phải gọi build bằng tay. Nếu dùng REPO_PAT thì lần push ở trên đã tự kích hoạt build rồi.
+      # Chỉ gọi khi mọi file workflow đã được cập nhật (nếu không, build sẽ chạy bằng workflow cũ).
+      - name: Chạy "Build Android APK"
+        if: steps.commit.outputs.pushed == 'true' && steps.unzip.outputs.have_pat != 'true' && steps.unzip.outputs.skipped_workflows == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f .github/workflows/build.yml ]; then
+            gh workflow run build.yml --ref "${GITHUB_REF_NAME}"
+            echo "Đã gửi lệnh chạy build.yml trên nhánh ${GITHUB_REF_NAME}. Xem tiến trình ở tab Actions."
+          else
+            echo "Repo chưa có .github/workflows/build.yml nên không có build để chạy."
+          fi
