@@ -18,6 +18,18 @@ package com.docdoc.app
 //     định khi ngôn ngữ yêu cầu không có sẵn trên máy, thay vì đọc sai giọng
 //     mà không báo gì.
 //
+// BẢN v2.8 (rà soát lỗi + cập nhật công nghệ):
+//   - Sửa lỗi nuốt mất thông báo lỗi khi LƯU FILE: nguyên nhân thật (định dạng
+//     đoạn lệch không đổi được, hết bộ nhớ, không ghi được file đích...) giờ được
+//     báo nguyên văn cho người dùng thay vì câu chung chung "Không thể lưu file".
+//   - Dịch vụ nền loại mediaPlayback (TtsKeepAliveService) giúp app không bị hệ thống
+//     hạn chế khi khóa màn hình lúc đang đọc (WakeLock chỉ giữ CPU thức).
+//   - Giọng CHƯA TẢI VỀ không còn bị chọn nhầm khi chọn giọng theo ngôn ngữ; JS nhận
+//     thêm cờ installed/network cho từng giọng để ẩn/đánh dấu.
+//   - shareFile chỉ nhận Uri do chính app tạo trong thư viện âm thanh (content://media).
+//   - Đặt @Volatile cho tts (được gán/đọc từ nhiều luồng); tên file tạm không phụ
+//     thuộc ngôn ngữ hệ thống; bỏ API Locale(String,String) đã deprecated.
+//
 // ĐÃ THU GỌN: bản này CHỈ HỖ TRỢ ANDROID 10 (API 29) TRỞ LÊN.
 // Từ Android 10, việc ghi file vào bộ nhớ công khai dùng MediaStore + scoped
 // storage nên:
@@ -62,7 +74,6 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
-import java.io.FileInputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.Locale
@@ -72,6 +83,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -88,7 +100,9 @@ class TtsFileSaverPlugin : Plugin() {
         private const val STATUS_ERROR = "error"
     }
 
-    private var tts: TextToSpeech? = null
+    // @Volatile: tts được gán ở luồng chính (callback khởi tạo) và ở executor (setEngine),
+    // còn được đọc từ luồng plugin của Capacitor (getVoices...) -> phải đảm bảo thấy giá trị mới.
+    @Volatile private var tts: TextToSpeech? = null
 
     // AudioFocusRequest đang giữ (nếu có) cho phiên đọc hiện tại. Giữ nguyên
     // trong suốt phiên đọc (nhiều câu nối tiếp), CHỈ xin 1 LẦN lúc bắt đầu
@@ -208,6 +222,17 @@ class TtsFileSaverPlugin : Plugin() {
     private val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     private val WAKE_LOCK_REFRESH_MS = 60_000L
 
+    // DỊCH VỤ NỀN (foreground service, loại mediaPlayback) trong lúc ĐỌC. WakeLock chỉ giữ CPU
+    // thức; còn tiến trình app đã ra nền (khóa màn hình, chuyển app) có thể bị Android hạn chế.
+    // Dịch vụ nền loại mediaPlayback là cách Android khuyến nghị cho phát âm thanh ở nền.
+    // Lỗi khi bật dịch vụ KHÔNG làm hỏng việc đọc (chỉ kém bền hơn khi khóa máy).
+    // Đặt false để tắt hẳn (cần đồng thời bỏ khai báo <service> và quyền FOREGROUND_SERVICE*).
+    private val KEEP_ALIVE_SERVICE_ENABLED = true
+
+    // Hàm xử lý nút "Dừng" trên thông báo của dịch vụ nền. Giữ tham chiếu để khi huỷ plugin chỉ gỡ
+    // ĐÚNG hàm của instance này (không gỡ nhầm hàm của instance mới hơn nếu Activity bị tạo lại).
+    private val notificationStopHandler: () -> Unit = { stopAllSpeaking() }
+
     // Một đoạn nhỏ của 1 câu cần đọc (danh sách phẳng, theo đúng thứ tự đọc).
     private class SpeakItem(val sentenceIndex: Int, val subIdx: Int, val text: String)
 
@@ -239,6 +264,8 @@ class TtsFileSaverPlugin : Plugin() {
 
     override fun load() {
         super.load()
+        // Nút "Dừng" trên thông báo của dịch vụ nền gọi về đây (cùng tiến trình với plugin).
+        TtsKeepAliveService.onStopRequested = notificationStopHandler
         try {
             tts = TextToSpeech(context) { status ->
                 if (status == TextToSpeech.SUCCESS) {
@@ -463,7 +490,9 @@ class TtsFileSaverPlugin : Plugin() {
                 var doneCount = 0
                 var failMessage: String? = null
 
-                fun chunkFileOf(index: Int): File = File(workDir, "chunk_%05d.wav".format(index))
+                // Không dùng String.format theo Locale hệ thống (một số ngôn ngữ in chữ số
+                // không phải 0-9); padStart cho tên file luôn ổn định.
+                fun chunkFileOf(index: Int): File = File(workDir, "chunk_${index.toString().padStart(5, '0')}.wav")
 
                 fun submit(index: Int): Boolean {
                     val file = chunkFileOf(index)
@@ -682,12 +711,7 @@ class TtsFileSaverPlugin : Plugin() {
                 return
             }
             val arr = JSArray()
-            engine.voices?.forEach { v ->
-                val obj = JSObject()
-                obj.put("name", v.name)
-                obj.put("lang", v.locale.toLanguageTag())
-                arr.put(obj)
-            }
+            engine.voices?.forEach { v -> arr.put(voiceToJson(v)) }
             val ret = JSObject()
             ret.put("voices", arr)
             call.resolve(ret)
@@ -732,10 +756,11 @@ class TtsFileSaverPlugin : Plugin() {
                     var tempTts: TextToSpeech? = null
                     try {
                         val latch = CountDownLatch(1)
-                        var initOk = false
+                        // AtomicBoolean: callback chạy ở luồng chính, ta đọc ở executor.
+                        val initOk = AtomicBoolean(false)
                         try {
                             tempTts = TextToSpeech(context, { status ->
-                                initOk = (status == TextToSpeech.SUCCESS)
+                                initOk.set(status == TextToSpeech.SUCCESS)
                                 latch.countDown()
                             }, info.name)
                         } catch (t: Throwable) {
@@ -749,14 +774,9 @@ class TtsFileSaverPlugin : Plugin() {
                         } catch (ie: InterruptedException) {
                             Thread.currentThread().interrupt()
                         }
-                        if (initOk) {
+                        if (initOk.get()) {
                             try {
-                                tempTts?.voices?.forEach { v ->
-                                    val vObj = JSObject()
-                                    vObj.put("name", v.name)
-                                    vObj.put("lang", v.locale.toLanguageTag())
-                                    voicesArr.put(vObj)
-                                }
+                                tempTts?.voices?.forEach { v -> voicesArr.put(voiceToJson(v)) }
                             } catch (t: Throwable) {
                                 Log.w(TAG, "Không lấy được voices của bộ đọc '${info.name}': ${t.message}")
                             }
@@ -913,6 +933,9 @@ class TtsFileSaverPlugin : Plugin() {
             var speedDir: File? = null
             try {
                 speakCancelled = false
+                // Bật dịch vụ nền NGAY khi bắt đầu phiên đọc (app đang ở foreground vì người
+                // dùng vừa bấm Phát) để việc đo tốc độ/đọc sau đó không bị ngắt khi khóa màn hình.
+                startKeepAliveService()
                 applyVoiceSettings(engine, voiceName, lang, rate, pitch)
 
                 // Engine có thật sự đọc nhanh/chậm theo `rate` không? Nếu không (hoặc chỉ một
@@ -1266,6 +1289,7 @@ class TtsFileSaverPlugin : Plugin() {
                 try { softPlayer?.release() } catch (_: Throwable) {}
                 try { speedDir?.deleteRecursively() } catch (_: Throwable) {}
                 releaseWakeLock()
+                stopKeepAliveService()
                 // Nhả AudioFocus cả khi đọc XONG TỰ NHIÊN hoặc dừng do lỗi. Bản cũ chỉ
                 // nhả khi bấm Dừng/Lưu/đổi bộ đọc nên sau khi đọc hết bài, app vẫn giữ
                 // focus và nhạc/podcast của app khác bị tạm dừng mãi. Phiên đọc kế tiếp
@@ -1275,21 +1299,27 @@ class TtsFileSaverPlugin : Plugin() {
         }
     }
 
+    // Dừng toàn bộ việc đọc. Dùng chung cho lệnh stopSpeaking() từ JS và nút "Dừng" trên
+    // thông báo của dịch vụ nền (không có PluginCall đi kèm).
+    private fun stopAllSpeaking() {
+        stopEpoch.incrementAndGet()
+        speakCancelled = true
+        tts?.stop()
+        // Tốc độ phần mềm: tiếng phát từ AudioTrack của app, không phải của engine, nên
+        // tts.stop() không tắt được -> tắt trực tiếp để Dừng có hiệu lực ngay lập tức.
+        activePlayer?.abortAsync()
+        // Giải phóng ngay thread đang chờ trong speak(), tránh việc lệnh đọc
+        // tiếp theo (xếp hàng sau trên cùng 1 executor) phải chờ tới 30 giây.
+        currentLatch?.countDown()
+        // Dừng hẳn -> nhả AudioFocus. Phiên đọc TIẾP THEO (bấm Phát lại)
+        // sẽ tự gửi warmup=true và xin lại focus + làm nóng từ đầu.
+        abandonSpeechAudioFocus()
+    }
+
     @PluginMethod
     fun stopSpeaking(call: PluginCall) {
         try {
-            stopEpoch.incrementAndGet()
-            speakCancelled = true
-            tts?.stop()
-            // Tốc độ phần mềm: tiếng phát từ AudioTrack của app, không phải của engine, nên
-            // tts.stop() không tắt được -> tắt trực tiếp để Dừng có hiệu lực ngay lập tức.
-            activePlayer?.abortAsync()
-            // Giải phóng ngay thread đang chờ trong speak(), tránh việc lệnh đọc
-            // tiếp theo (xếp hàng sau trên cùng 1 executor) phải chờ tới 30 giây.
-            currentLatch?.countDown()
-            // Dừng hẳn -> nhả AudioFocus. Phiên đọc TIẾP THEO (bấm Phát lại)
-            // sẽ tự gửi warmup=true và xin lại focus + làm nóng từ đầu.
-            abandonSpeechAudioFocus()
+            stopAllSpeaking()
             call.resolve()
         } catch (t: Throwable) {
             // Dừng đọc không phải là thao tác quan trọng tới mức phải làm app
@@ -1311,6 +1341,15 @@ class TtsFileSaverPlugin : Plugin() {
         }
         try {
             val uri = Uri.parse(uriString)
+            // Chỉ cho chia sẻ file do CHÍNH app tạo trong thư viện âm thanh (content://media/...).
+            // Chặn mọi Uri khác (file://, content:// của provider khác...) để mã JS không thể dùng
+            // plugin này đẩy dữ liệu riêng tư của app ra ngoài.
+            // Dùng host (không phải authority): hồ sơ công việc/đa người dùng có thể trả Uri dạng
+            // content://<userId>@media/... — host bỏ phần "<userId>@" nên vẫn khớp.
+            if (uri.scheme != "content" || uri.host != MediaStore.AUTHORITY) {
+                call.reject("Đường dẫn file không hợp lệ.")
+                return
+            }
             val intent = Intent(Intent.ACTION_SEND)
             intent.type = "audio/wav"
             intent.putExtra(Intent.EXTRA_STREAM, uri)
@@ -1323,6 +1362,69 @@ class TtsFileSaverPlugin : Plugin() {
             Log.e(TAG, "Không thể mở hộp thoại chia sẻ: ${t.message}", t)
             call.reject("Không thể mở hộp thoại chia sẻ: ${t.message}")
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Dịch vụ nền giữ app sống khi khóa màn hình lúc đang đọc (xem KEEP_ALIVE_SERVICE_ENABLED).
+    // Mọi lỗi đều được nuốt có chủ đích: không có dịch vụ nền thì vẫn đọc được như bản cũ.
+    // ------------------------------------------------------------------
+    private fun startKeepAliveService() {
+        if (!KEEP_ALIVE_SERVICE_ENABLED) return
+        try {
+            TtsKeepAliveService.start(context)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không bật được dịch vụ nền (vẫn đọc bình thường): ${t.message}")
+        }
+    }
+
+    private fun stopKeepAliveService() {
+        if (!KEEP_ALIVE_SERVICE_ENABLED) return
+        try {
+            TtsKeepAliveService.stop()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không tắt được dịch vụ nền: ${t.message}")
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Thông tin giọng gửi cho JS. Ngoài name/lang còn có 2 cờ để giao diện không để người dùng
+    // chọn nhầm giọng đọc không được:
+    //   installed = false : engine có liệt kê nhưng dữ liệu giọng CHƯA tải về máy
+    //                       (đọc sẽ lỗi hoặc im lặng) — Voice.features chứa "notInstalled".
+    //   network   = true  : giọng cần Internet (app này hướng tới dùng offline).
+    // ------------------------------------------------------------------
+    private fun isVoiceInstalled(v: Voice): Boolean {
+        return try {
+            val features = v.features
+            features == null || !features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun voiceToJson(v: Voice): JSObject {
+        val obj = JSObject()
+        obj.put("name", v.name)
+        obj.put("lang", v.locale.toLanguageTag())
+        obj.put("installed", isVoiceInstalled(v))
+        obj.put("network", try { v.isNetworkConnectionRequired } catch (_: Throwable) { false })
+        return obj
+    }
+
+    // Chọn giọng theo ngôn ngữ khi không có tên giọng cụ thể: ưu tiên giọng ĐÃ cài, không cần
+    // mạng, và trùng cả vùng (vi-VN). Bản cũ lấy giọng ĐẦU TIÊN cùng ngôn ngữ nên có thể trúng
+    // giọng chưa tải về -> đọc im lặng/báo lỗi dù máy có sẵn giọng dùng được.
+    private fun pickVoiceByLocale(voices: Collection<Voice>, locale: Locale): Voice? {
+        val sameLanguage = voices.filter { it.locale.language == locale.language }
+        if (sameLanguage.isEmpty()) return null
+        fun score(v: Voice): Int {
+            var s = 0
+            if (isVoiceInstalled(v)) s += 4
+            if (!(try { v.isNetworkConnectionRequired } catch (_: Throwable) { false })) s += 2
+            if (locale.country.isNotEmpty() && v.locale.country == locale.country) s += 1
+            return s
+        }
+        return sameLanguage.maxByOrNull { score(it) }
     }
 
     // ------------------------------------------------------------------
@@ -1568,7 +1670,7 @@ class TtsFileSaverPlugin : Plugin() {
         if (chosenVoice == null && lang.isNotBlank()) {
             val locale = parseLocale(lang)
             chosenVoice = try {
-                engine.voices?.firstOrNull { it.locale.language == locale.language }
+                engine.voices?.let { pickVoiceByLocale(it, locale) }
             } catch (t: Throwable) {
                 null
             }
@@ -1621,12 +1723,15 @@ class TtsFileSaverPlugin : Plugin() {
         }
     }
 
+    // Locale(String, String) đã deprecated từ Java 19; forLanguageTag cho kết quả tương đương.
+    private val DEFAULT_LOCALE: Locale = Locale.forLanguageTag("vi-VN")
+
     private fun parseLocale(bcp47: String): Locale {
         return try {
             val locale = Locale.forLanguageTag(bcp47)
-            if (locale.language.isBlank()) Locale("vi", "VN") else locale
+            if (locale.language.isBlank()) DEFAULT_LOCALE else locale
         } catch (e: Exception) {
-            Locale("vi", "VN")
+            DEFAULT_LOCALE
         }
     }
 
@@ -1657,6 +1762,13 @@ class TtsFileSaverPlugin : Plugin() {
                 while (remaining.length > maxLen) {
                     var cut = remaining.lastIndexOf(' ', maxLen)
                     if (cut <= 0) cut = maxLen
+                    // Không cắt giữa 1 cặp surrogate (emoji, ký tự ngoài BMP): cắt đôi sẽ sinh ra
+                    // chuỗi UTF-16 hỏng mà engine có thể đọc thành tiếng rác.
+                    if (cut > 1 && cut < remaining.length &&
+                        Character.isHighSurrogate(remaining[cut - 1]) && Character.isLowSurrogate(remaining[cut])
+                    ) {
+                        cut -= 1
+                    }
                     chunks.add(remaining.substring(0, cut).trim())
                     remaining = remaining.substring(cut).trim()
                 }
@@ -1804,8 +1916,11 @@ class TtsFileSaverPlugin : Plugin() {
         return WavPcmConverter.outputFrames(srcFrames, info.sampleRate, first.sampleRate) * dstFrameBytes
     }
 
-    private fun writeMergedWav(files: List<File>, infos: List<WavInfo>, out: java.io.OutputStream) {
-        if (files.isEmpty()) throw IOException("Không có đoạn âm thanh nào để ghép.")
+    // Kiểm tra các đoạn có ghép được thành 1 file không — làm TRƯỚC khi tạo bản ghi MediaStore và
+    // TRƯỚC khi ghi bất kỳ byte nào: đoạn lệch định dạng phải đổi được, nếu không thì ném
+    // IOException có lý do cụ thể (thông điệp này được hiển thị nguyên văn cho người dùng).
+    private fun validateMergeable(infos: List<WavInfo>) {
+        if (infos.isEmpty()) throw IOException("Không có đoạn âm thanh nào để ghép.")
 
         val first = infos[0]
         if (first.sampleRate <= 0 || first.channels <= 0 || first.bitsPerSample <= 0) {
@@ -1815,7 +1930,6 @@ class TtsFileSaverPlugin : Plugin() {
             )
         }
 
-        // Kiểm tra TRƯỚC khi ghi bất kỳ byte nào: đoạn lệch định dạng phải đổi được.
         for (i in 1 until infos.size) {
             val cur = infos[i]
             if (isSameWavFormat(cur, first)) continue
@@ -1836,6 +1950,15 @@ class TtsFileSaverPlugin : Plugin() {
                     "(${first.sampleRate}Hz/${first.channels}ch): tự động đổi để giữ đúng tốc độ."
             )
         }
+    }
+
+    private fun writeMergedWav(files: List<File>, infos: List<WavInfo>, out: java.io.OutputStream) {
+        if (files.isEmpty()) throw IOException("Không có đoạn âm thanh nào để ghép.")
+
+        // Đã kiểm tra ở saveMergedWavToPublicStorage() trước khi tạo bản ghi MediaStore; gọi
+        // lại ở đây (rất rẻ) để hàm này luôn an toàn khi đứng một mình.
+        validateMergeable(infos)
+        val first = infos[0]
 
         val totalDataSize = infos.sumOf { mergedDataBytes(it, first) }
         val frameBytes = first.channels * first.bitsPerSample / 8
@@ -1961,6 +2084,8 @@ class TtsFileSaverPlugin : Plugin() {
         // Đọc thông tin header TRƯỚC khi tạo bản ghi MediaStore: nếu có đoạn hỏng thì
         // báo lỗi ngay, không để lại 1 bản ghi rác trong thư viện nhạc của người dùng.
         val infos = chunkFiles.map { readWavInfo(it) }
+        // Đoạn lệch định dạng không đổi được -> báo lỗi (có lý do) NGAY, trước khi tạo bản ghi.
+        validateMergeable(infos)
 
         val resolver = context.contentResolver
 
@@ -1973,23 +2098,27 @@ class TtsFileSaverPlugin : Plugin() {
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val itemUri = resolver.insert(collection, values) ?: return null
 
-        var writeOk = false
+        // Giữ lại NGUYÊN NHÂN THẬT của lỗi ghi. Bản cũ nuốt mọi Throwable rồi trả null nên
+        // synthesizeToFile() chỉ báo được câu chung chung "Không thể lưu file..." và các nhánh
+        // catch(IOException)/catch(OutOfMemoryError) ở đó (có thông điệp rõ ràng cho người dùng)
+        // không bao giờ chạy tới.
+        var failure: Throwable? = null
         try {
-            resolver.openOutputStream(itemUri)?.let { rawOut ->
-                java.io.BufferedOutputStream(rawOut, 65536).use { out ->
-                    writeMergedWav(chunkFiles, infos, out)
-                }
-                writeOk = true
+            val rawOut = resolver.openOutputStream(itemUri)
+                ?: throw IOException("Không mở được file đích trong thư viện âm thanh.")
+            java.io.BufferedOutputStream(rawOut, 65536).use { out ->
+                writeMergedWav(chunkFiles, infos, out)
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Lỗi khi ghi dữ liệu vào MediaStore: ${t.message}", t)
+            failure = t
         }
 
-        if (!writeOk) {
+        if (failure != null) {
             // Ghi thất bại giữa chừng: xoá bản ghi "pending" rác thay vì để lại
-            // 1 file 0-byte hiển thị trong Music của người dùng.
+            // 1 file dở dang trong Music của người dùng, rồi ném lại đúng lỗi gốc.
             try { resolver.delete(itemUri, null, null) } catch (_: Throwable) {}
-            return null
+            throw failure
         }
 
         values.clear()
@@ -1998,6 +2127,8 @@ class TtsFileSaverPlugin : Plugin() {
             resolver.update(itemUri, values, null, null)
         } catch (t: Throwable) {
             Log.e(TAG, "Lỗi khi hoàn tất bản ghi MediaStore: ${t.message}", t)
+            // Bản ghi vẫn ở trạng thái pending (ẩn với app khác) -> dọn đi, không để rác.
+            try { resolver.delete(itemUri, null, null) } catch (_: Throwable) {}
             return null
         }
         return itemUri
@@ -2005,6 +2136,14 @@ class TtsFileSaverPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         super.handleOnDestroy()
+        // Ngắt vòng đọc đang chạy (nếu có) trước khi dọn dẹp, và gỡ nút "Dừng" của thông báo.
+        speakCancelled = true
+        try { activePlayer?.abortAsync() } catch (_: Throwable) {}
+        try { currentLatch?.countDown() } catch (_: Throwable) {}
+        if (TtsKeepAliveService.onStopRequested === notificationStopHandler) {
+            TtsKeepAliveService.onStopRequested = null
+        }
+        try { stopKeepAliveService() } catch (_: Throwable) {}
         try { tts?.stop() } catch (_: Throwable) {}
         try { tts?.shutdown() } catch (_: Throwable) {}
         try { executor.shutdownNow() } catch (_: Throwable) {}

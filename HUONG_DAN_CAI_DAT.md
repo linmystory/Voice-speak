@@ -1,5 +1,87 @@
 # Hướng dẫn cài đặt & build ứng dụng "Đọc Văn Bản" (TTS)
 
+> **Cập nhật v2.8.1 — công cụ giải nén .zip ngay trên GitHub (ứng dụng KHÔNG đổi so với v2.8):**
+>
+> - Thêm `.github/workflows/giai-nen-zip.yml` (**cố ý ngắn, ~7 KB**) và `scripts/giai_nen_zip.py` (toàn bộ
+>   logic). Lý do tách: bản workflow đầy đủ dài ~34 KB, khi dán trên điện thoại đã bị **cắt cụt ở ~22 KB**
+>   (file trên repo dừng giữa chừng) nên workflow không chạy, file `.zip` không được giải nén, rồi bước
+>   `npm ci` của "Build Android APK" báo lỗi vì repo thiếu `package-lock.json`. Logic nay nằm trong file
+>   script đi cùng `.zip`, không còn phải dán tay.
+> - Xem mục **"Giải nén .zip ngay trên GitHub"** bên dưới. Từ nay cập nhật logic giải nén chỉ cần tải `.zip`
+>   mới lên; không cần sửa workflow nữa.
+> - Mọi file khác (kể cả `build.yml` và toàn bộ mã ứng dụng) giữ nguyên từng byte so với v2.8.
+>
+> **Cập nhật v2.8 — rà soát lần 3: sửa lỗi còn tồn đọng + nâng công nghệ (đối chiếu nguồn chính thức ngày 29/11/2026):**
+>
+> **Lỗi đã sửa**
+> - **Trong APK, app giờ dùng đường đọc native làm đường chính.** Bản cũ thử Web Speech API của
+>   WebView trước và chỉ chuyển sang native khi WebView không có giọng nào. Trên máy mà WebView có
+>   giọng, toàn bộ tính năng native (chỉnh tốc độ bằng phần mềm cho bộ đọc không phải Google, chống
+>   TalkBack chen ngang, chọn đúng bộ đọc, dịch vụ nền) không bao giờ được dùng tới — đây là nguyên
+>   nhân khả dĩ của lỗi "tốc độ chỉ đổi với bộ đọc Google (sau v2.7 vẫn vậy)". Test giao diện chạy
+>   trên mã cũ xác nhận app vẫn đi đường Web Speech và không hề gọi plugin native; **chưa thử trên
+>   thiết bị thật** nên chưa khẳng định đây là nguyên nhân duy nhất. Web Speech nay chỉ còn là phương
+>   án dự phòng (và là đường duy nhất khi mở `www/index.html` bằng trình duyệt thường).
+> - **Lưu file lỗi giờ báo đúng nguyên nhân.** Bản cũ nuốt mọi lỗi khi ghi file rồi chỉ hiện "Không
+>   thể lưu file âm thanh..." nên các thông báo chi tiết đã viết sẵn (định dạng đoạn không đổi được,
+>   hết bộ nhớ...) không bao giờ hiện ra. Việc kiểm tra định dạng nay làm **trước** khi tạo bản ghi
+>   trong thư viện âm thanh; ghi hỏng thì bản ghi dở dang được dọn đi.
+> - **Khóa màn hình khi đang đọc:** thêm dịch vụ nền (foreground service) loại `mediaPlayback` —
+>   file mới `native-plugin/TtsKeepAliveService.kt` — kèm thông báo "Đang đọc văn bản" có nút
+>   **Dừng**. WakeLock chỉ giữ CPU thức, không cho hệ thống biết app đang phát âm thanh cho người
+>   dùng, nên tiến trình đã ra nền có thể bị Android hạn chế; Android dành loại dịch vụ nền
+>   `mediaPlayback` cho việc phát âm thanh ở nền. Android 13+ có thể hỏi
+>   quyền **Thông báo** lần đầu: từ chối cũng được, dịch vụ vẫn chạy (chỉ là thông báo bị ẩn). Nếu
+>   hệ thống từ chối bật dịch vụ, việc đọc vẫn chạy như cũ. Muốn tắt hẳn: đặt
+>   `KEEP_ALIVE_SERVICE_ENABLED = false` trong `TtsFileSaverPlugin.kt`. **Khi đăng lên Google Play:
+>   xem mục "Khai báo dịch vụ nền trong Play Console" ở phần Ghi chú quan trọng.**
+> - **Giọng chưa tải về máy** (engine có liệt kê nhưng chưa có dữ liệu) không còn hiện trong danh
+>   sách vì chọn nhầm sẽ đọc im lặng hoặc báo lỗi; giọng cần Internet được đánh dấu "☁ cần mạng".
+>   Khi chọn giọng theo ngôn ngữ (không có tên giọng cụ thể), app ưu tiên giọng đã cài, chạy offline
+>   và đúng vùng thay vì lấy giọng đầu tiên cùng ngôn ngữ.
+> - **Đổi bộ đọc thất bại** → danh sách tự hoàn tác về bộ đọc đang thật sự hoạt động (trước đây
+>   hiện giọng của bộ đọc mới nhưng vẫn đọc bằng bộ đọc cũ).
+> - Bấm **Dừng** từ thông báo cập nhật đúng trạng thái trong app ("Đã dừng (đoạn x / n)" và nút cho
+>   phép tiếp tục); toast dài ở lại 3–9 giây thay vì cố định 3 giây; tôn trọng "Giảm chuyển động" của
+>   hệ thống; không cắt đôi emoji khi tách đoạn; tên file tạm không phụ thuộc ngôn ngữ hệ thống;
+>   `shareFile` chỉ nhận Uri do chính app tạo (`content://media`); đặt `@Volatile` cho `tts` (được truy
+>   cập từ nhiều luồng); bỏ API `Locale(String, String)` đã deprecated.
+> - **Giao diện thanh hệ thống:** dải dưới thanh trạng thái/điều hướng có màu khớp nền app và biểu
+>   tượng thanh hệ thống luôn sáng trên nền tối. Theo mã nguồn Capacitor 8.6.3, dải đó lấy màu
+>   `windowBackground` của theme (mặc định sáng ở chế độ sáng) nên trước đây có thể lệch với giao diện
+>   tối. Đây là kết luận từ đọc mã, **chưa nhìn thấy trên thiết bị thật**.
+> - Thêm `.gitignore` (trước đó chưa có; đã kiểm chứng không bỏ sót thư mục `tests/shadow/android`).
+>
+> **Công nghệ đã nâng (đối chiếu npm registry, GitHub releases, tài liệu Kotlin/Android/Node chính thức)**
+>
+> | Thành phần | Trước | Nay | Ghi chú |
+> |---|---|---|---|
+> | Capacitor (core/android/cli) | 8.5.2 | **8.6.3** | Bản ổn định mới nhất; Capacitor 9 mới ở mức RC nên chưa dùng. Template `android/` của 8.5.2 và 8.6.3 giống hệt nhau; 8.6.x sửa xử lý bàn phím/insets của SystemBars. |
+> | Kotlin | 2.2.20 | **2.4.21** | Bảng tương thích chính thức: Kotlin 2.2.20 chỉ hỗ trợ AGP tới 8.11.1 trong khi Capacitor dùng AGP 8.13.0; 2.4.20–2.4.21 hỗ trợ AGP 8.5.2–9.3.1 và Gradle 7.6.3–9.7.0. Mã plugin đã biên dịch sạch (cảnh báo = lỗi) với kotlinc 2.4.21 và Android API 36. |
+> | Node.js (CI) | 22 | **26** | Active LTS từ 28/10/2026 (22 và 24 đang ở Maintenance). Đã chạy thử đủ chuỗi cài + `cap add` + `cap sync` trên Node 24 và 26. |
+> | actions/checkout | v5 | **v7** | |
+> | actions/setup-node | v6 | **v7** | |
+> | actions/setup-java | v5 | **v6** | |
+> | actions/upload-artifact | v6 | **v7** | |
+> | Cài gói npm | `npm install` | `npm ci` + `package-lock.json` | Build lặp lại được, không âm thầm kéo bản mới. |
+> | Vá project Android | chuỗi `sed` | `scripts/patch_android.py` | `sed` không khớp thì im lặng bỏ qua → build ra app thiếu quyền/plugin; script mới dừng với thông báo rõ. |
+> | Cập nhật tự động | không | `.github/dependabot.yml` | Mở PR hàng tuần cho Actions và npm (Capacitor luôn nâng chung; không tự mở PR nâng major). |
+>
+> Giữ nguyên theo template Capacitor 8.6.3: Gradle 8.14.3, Android Gradle Plugin 8.13.0, Java 21,
+> compileSdk/targetSdk 36 (đáp ứng yêu cầu targetSdk 36 của Google Play từ 31/8/2026), minSdk 29 (do app đặt).
+> **Chưa** chuyển sang AGP 9 vì Capacitor 8.x vẫn dùng AGP 8.13.0 (từ AGP 9 plugin `kotlin-android` không
+> còn được áp dụng — `patch_android.py` sẽ dừng và báo rõ nếu gặp template như vậy).
+>
+> **Kiểm thử mới (chạy bằng `npm test`, và tự chạy trong CI trước khi build):** 25 test thuật toán âm
+> thanh (WSOLA, đọc/ghi WAV, đổi tần số — gồm fuzz 3.000 tổ hợp không tràn mảng) + 19 test giao diện nạp
+> nguyên `www/index.html` trong jsdom. Ngoài ra có bộ 22 test hành vi Kotlin (`tests/run-plugin-logic-tests.sh`,
+> cần `kotlinc`, chạy khi phát triển, không chạy trong CI).
+>
+> **Những gì CHƯA được kiểm tra trên thiết bị thật (xin thử khi cài bản này):** (1) build Gradle/APK thật —
+> môi trường rà soát không có Gradle/Maven nên bước này chỉ chạy được trên GitHub Actions; (2) dịch vụ nền,
+> thông báo và nút Dừng trên Android 13–16; (3) màu dải thanh hệ thống; (4) đường native-trước trên máy
+> mà WebView có giọng; (5) ký bản release bằng `-Pandroid.injected.signing.*` (giữ nguyên như cũ, chưa chạy lại).
+
 > **Cập nhật v2.7 — chỉnh tốc độ giờ có tác dụng với MỌI bộ đọc (không chỉ Google):**
 > - **Nguyên nhân:** app chỉ "nhờ" bộ đọc đổi tốc độ qua `setSpeechRate()` của Android. Đây
 >   chỉ là một yêu cầu — bộ đọc Google làm đúng, còn nhiều bộ đọc khác bỏ qua hoặc chỉ làm
@@ -130,6 +212,32 @@ native Kotlin). Có 2 cách để có file APK: **build tự động qua GitHub 
 
 ---
 
+## Giải nén .zip ngay trên GitHub (không cần máy tính)
+
+Dùng khi bạn chỉ có điện thoại: tải `.zip` lên repo là GitHub tự giải nén.
+
+1. **Một lần duy nhất:** tạo file `.github/workflows/giai-nen-zip.yml` (GitHub > Add file > Create new file >
+   gõ đúng tên file > dán nội dung > Commit changes). File này ngắn (~7 KB). Nếu repo đã có file này nhưng
+   bị dán thiếu, hãy mở nó (biểu tượng bút chì), xoá hết và dán lại bản đầy đủ. Kiểm tra cuối file phải là
+   dòng `echo "Repo chưa có .github/workflows/build.yml nên không có build để chạy."` rồi `fi`.
+2. Tải `.zip` dự án lên **thư mục gốc** repo (Add file > Upload files > chọn `.zip` > chọn *Commit directly
+   to the main branch* > Commit changes). Workflow tự chạy ở tab Actions: giải nén, xoá `.zip`, xoá file dư,
+   commit và chạy "Build Android APK".
+3. Lần đầu (repo chưa có `scripts/giai_nen_zip.py`) workflow tự lấy script từ chính file `.zip`, nên `.zip`
+   phải là bản **v2.8.1 trở lên** (có thư mục `scripts/` kèm file đó).
+
+Chạy tay: tab Actions > "Giải nén file .zip" > Run workflow. Các tuỳ chọn (xoá `.zip`, dọn `.zip` cũ,
+`sync_mode`, `force_delete`, bỏ thư mục bọc) và các lớp an toàn khi xoá file dư (`.giu-lai`, tiền tố `giu-` /
+`them-`, chặn xoá hàng loạt, `REPO_PAT` để cập nhật cả file workflow) được mô tả đầy đủ ở đầu file
+`scripts/giai_nen_zip.py`.
+
+**Nếu bước giải nén báo lỗi hoặc không chạy:** (a) mở tab Actions xem lần chạy "Giải nén file .zip" và
+phần Summary; (b) kiểm tra file `.github/workflows/giai-nen-zip.yml` trên repo có đủ ~154 dòng không;
+(c) nếu "Build Android APK" báo lỗi ở `npm ci` thì gần như chắc chắn repo **chưa được giải nén** (thiếu
+`package-lock.json`, `scripts/`, `tests/`) — hãy giải nén xong rồi chạy lại build.
+
+---
+
 ## Cách 1 — Build tự động bằng GitHub Actions (khuyên dùng)
 
 1. Tạo một repository GitHub mới (public hoặc private đều được), rồi đẩy toàn
@@ -152,14 +260,14 @@ native Kotlin). Có 2 cách để có file APK: **build tự động qua GitHub 
 
 Workflow đã tự động thực hiện toàn bộ các bước sau, bạn **không cần làm gì
 thêm**:
+- Cài đúng các phiên bản đã khóa trong `package-lock.json` (`npm ci`)
+- **Chạy kiểm thử** (thuật toán âm thanh + giao diện) — test hỏng thì dừng, không build
 - Tạo project Android từ Capacitor (`npx cap add android`)
-- Đặt `minSdkVersion = 29` trong `android/variables.gradle` để giới hạn
-  ứng dụng chỉ cài được trên Android 10 trở lên
-- Vá `AndroidManifest.xml`: thêm `<queries>` (để thấy hết mọi bộ đọc TTS đã
-  cài trên máy, bắt buộc từ Android 11+) và quyền `WAKE_LOCK` (để không bị
-  ngắt âm thanh khi khóa màn hình giữa lúc đọc dài)
-- Bật hỗ trợ biên dịch Kotlin
-- Copy plugin `TtsFileSaverPlugin.kt`, `WavPcmConverter.java`, `SoftwareSpeed.java`, `SpeedAudioPlayer.java` và `MainActivity.java` vào đúng vị trí
+- Chạy `scripts/patch_android.py` (kiểm tra từng điểm neo, dừng với thông báo rõ nếu template
+  Capacitor đổi cấu trúc): đặt `minSdkVersion = 29`; thêm `<queries>` TTS_SERVICE (để thấy hết mọi
+  bộ đọc đã cài, bắt buộc từ Android 11+), quyền `WAKE_LOCK`, quyền dịch vụ nền và khai báo
+  `<service>` `TtsKeepAliveService`; bật Kotlin; đặt `versionCode`/`versionName`; đặt màu nền cửa
+  sổ; copy toàn bộ file trong `native-plugin/` vào đúng vị trí
 - Build file APK bản debug (luôn chạy) + APK/AAB bản release đã ký (chỉ chạy
   nếu đã cấu hình đủ 4 secret ở mục ngay dưới đây — nếu chưa, workflow tự bỏ
   qua các bước này, không làm hỏng bản debug)
@@ -207,35 +315,20 @@ vào code — chỉ đưa qua GitHub Secrets như trên. Log của Actions tự 
 
 ## Cách 2 — Build thủ công trên máy tính (cần Android Studio / Android SDK)
 
-Yêu cầu: Node.js 18+, JDK 17, Android SDK (thông qua Android Studio).
+Yêu cầu: Node.js 22 trở lên (khuyên dùng 26 — bản LTS hiện hành), JDK 21, Python 3.10+,
+Android SDK (thông qua Android Studio).
 
 ```bash
-npm install
+npm ci                       # cài đúng phiên bản đã khóa trong package-lock.json
+npm test                     # (khuyên dùng) kiểm thử logic âm thanh + giao diện
 npx cap add android
 
-# Giới hạn ứng dụng chỉ hỗ trợ Android 10 (API 29) trở lên — sửa dòng
-# minSdkVersion trong android/variables.gradle thành 29 (bằng tay hoặc chạy):
-sed -i 's/minSdkVersion = [0-9]\+/minSdkVersion = 29/' android/variables.gradle
-
-# QUAN TRỌNG — đừng bỏ qua bước này: vá AndroidManifest.xml để (1) thấy được
-# TẤT CẢ bộ đọc TTS đã cài trên máy chứ không riêng bộ đọc mặc định (bắt buộc
-# từ Android 11+ do cơ chế package visibility), và (2) xin quyền WAKE_LOCK để
-# không bị ngắt âm thanh khi khóa màn hình giữa lúc đang đọc văn bản dài.
-# Thiếu bước này, app vẫn build và chạy được, nhưng sẽ dính lại 2 lỗi đã biết
-# ở trên (không thấy hết bộ đọc / dễ ngắt quãng khi khóa máy).
-sed -i '/<manifest /a\    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>' android/app/src/main/AndroidManifest.xml
-
-# Bật hỗ trợ Kotlin cho project Android (chỉ cần làm 1 lần)
-# — xem chi tiết 3 dòng sed trong .github/workflows/build.yml, bước
-#   "Bật hỗ trợ biên dịch Kotlin cho project Android" —
-
-# Copy plugin native vào project
-mkdir -p android/app/src/main/java/com/docdoc/app
-cp native-plugin/TtsFileSaverPlugin.kt android/app/src/main/java/com/docdoc/app/
-cp native-plugin/WavPcmConverter.java android/app/src/main/java/com/docdoc/app/
-cp native-plugin/SoftwareSpeed.java android/app/src/main/java/com/docdoc/app/
-cp native-plugin/SpeedAudioPlayer.java android/app/src/main/java/com/docdoc/app/
-cp native-plugin/MainActivity.java android/app/src/main/java/com/docdoc/app/
+# MỘT lệnh làm toàn bộ việc vá (minSdk 29, <queries> TTS, quyền WAKE_LOCK + dịch vụ nền,
+# bật Kotlin, versionCode/versionName, màu nền cửa sổ) và copy mọi file trong native-plugin/.
+# Script kiểm tra từng bước: template đổi cấu trúc thì nó dừng và báo rõ thay vì bỏ qua âm thầm.
+# Thiếu bước này app vẫn build được nhưng sẽ dính lại các lỗi đã biết (không thấy hết bộ đọc,
+# dễ ngắt quãng khi khóa máy, không có plugin native).
+python3 scripts/patch_android.py --version-code 1 --version-name 1.0.0
 
 npx cap sync android
 cd android
@@ -243,6 +336,31 @@ cd android
 ```
 
 File APK sẽ nằm ở `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+---
+
+## Kiểm thử
+
+```bash
+npm ci
+npm test            # = npm run test:java + npm run test:ui
+```
+
+- `npm run test:java` — biên dịch (cảnh báo = lỗi) và chạy `tests/AudioLogicTests.java`: 25 test cho
+  `WavPcmConverter` và `SoftwareSpeed` (đọc/ghi WAV kể cả định dạng EXTENSIBLE, đo thời lượng có
+  tiếng, co giãn tốc độ WSOLA giữ nguyên cao độ, fuzz 3.000 tổ hợp). Chỉ cần JDK 21.
+- `npm run test:ui` — `tests/ui.test.js`: nạp nguyên `www/index.html` trong jsdom với plugin native giả
+  và Web Speech giả, kiểm tra 19 tình huống (khởi động native/web/cả hai thất bại, đổi bộ đọc thành
+  công/thất bại, lọc giọng chưa cài, đọc/dừng/dừng từ bên ngoài, thời lượng toast...). Đặt biến môi
+  trường `INDEX_HTML=<đường dẫn>` để chạy cùng bộ test trên một bản `index.html` khác.
+- (Trên Windows hãy chạy các lệnh `npm test` trong Git Bash hoặc WSL vì script dùng `bash`.)
+- `bash tests/run-plugin-logic-tests.sh` — **chỉ khi phát triển**: biên dịch plugin Java + Kotlin bằng
+  `kotlinc -Werror` với `android.jar` rồi chạy 22 test hành vi cho các hàm thuần logic của
+  `TtsFileSaverPlugin.kt` (tách đoạn, ghép WAV, chọn giọng...). Cần `kotlinc` 2.4.x, `android.jar`
+  API 29+ và `org.json` thật — xem chú thích đầu file để đặt các biến `ANDROID_JAR`, `ORG_JSON_JAR`.
+
+Các test này **không thay thế** việc thử trên thiết bị thật: phần gọi trực tiếp Android (TextToSpeech,
+AudioTrack, MediaStore, dịch vụ nền) không chạy được ngoài Android.
 
 ---
 
@@ -259,6 +377,14 @@ File APK sẽ nằm ở `android/app/build/outputs/apk/debug/app-debug.apk`.
 - Ứng dụng yêu cầu **Android 10 (API 29) trở lên**. Vì `minSdkVersion` đã đặt
   là 29, máy chạy Android 9 trở xuống sẽ **không cài được** ứng dụng (thay vì
   cài được rồi lỗi lúc dùng), tránh gây nhầm lẫn cho người dùng.
+- **Thông báo "Đang đọc văn bản":** hiện trong lúc đọc (dịch vụ nền `mediaPlayback`), có nút Dừng. Trên
+  Android 13+ máy có thể hỏi quyền Thông báo lần đầu; từ chối cũng không ảnh hưởng việc đọc, chỉ là
+  thông báo bị ẩn (bật lại trong Cài đặt > Ứng dụng > Đọc Văn Bản > Thông báo).
+- **Khai báo dịch vụ nền trong Play Console (chỉ khi đăng lên Google Play):** vì app target Android 14+
+  và có dịch vụ nền, Google Play yêu cầu khai báo ở **Chính sách > Nội dung ứng dụng** (App content) →
+  mục về quyền dịch vụ nền (Foreground service permissions): chọn loại **Media playback**, mô tả chức
+  năng (đọc to văn bản người dùng nhập), tác động nếu bị hệ thống ngắt (việc đọc dừng giữa chừng) và dán
+  link video ngắn quay thao tác bấm Phát. Bản APK cài thử trực tiếp thì không cần bước này.
 
 ---
 
@@ -272,24 +398,24 @@ TTS hoặc Samsung TTS) và tải gói giọng tiếng Việt. Đây không ph�
 ứng dụng — plugin đã được vá để phát hiện và báo đúng tình huống này thay vì
 treo vô thời hạn.
 
-**Build GitHub Actions báo lỗi ở bước `sed` (không tìm thấy `minSdkVersion`
-hoặc `dependencies {`):**
-Điều này xảy ra nếu một phiên bản Capacitor mới hơn đổi cấu trúc file
-`android/variables.gradle` hoặc `android/build.gradle`. Cách xử lý:
-1. Mở log của bước bị lỗi trong tab Actions để xem `sed` không khớp được
-   dòng nào.
-2. Mở file tương ứng (`android/variables.gradle` hoặc `android/build.gradle`)
-   sau bước `npx cap add android`, sửa tay dòng `minSdkVersion` thành `29`
-   hoặc thêm thủ công dòng `classpath` Kotlin vào đúng khối `dependencies {}`
-   trong `buildscript`.
-3. Có thể ghim lại phiên bản Capacitor cũ hơn (đã test hoạt động tốt) trong
-   `package.json` nếu không muốn sửa lại script `sed`.
+**Build GitHub Actions dừng ở bước "Vá project Android và chép plugin native":**
+Từ v2.8 bước này do `scripts/patch_android.py` làm và **cố ý dừng** khi một điểm neo không còn khớp
+(thay vì bỏ qua âm thầm như `sed` trước đây). Dòng `::error::` trong log nói rõ đó là gì, ví dụ
+"không tìm thấy khối dependencies { } trong buildscript" hay "Template dùng Android Gradle Plugin 9...".
+Thường xảy ra khi nâng Capacitor lên bản mới đổi cấu trúc template. Cách xử lý:
+1. Mở log của bước bị lỗi để xem script báo thiếu điểm neo nào.
+2. Sinh template trên máy (`npx cap add android`), mở file tương ứng và chỉnh hàm vá trong
+   `scripts/patch_android.py` cho khớp; chạy lại script để kiểm tra (nó chạy lại được nhiều lần).
+3. Hoặc ghim lại phiên bản Capacitor đã biết chạy tốt trong `package.json` (nhớ chạy lại `npm install`
+   để cập nhật `package-lock.json`).
 
 **Build lỗi vì xung đột phiên bản Kotlin/AGP:**
-Thử nâng số phiên bản `kotlin-gradle-plugin` và `kotlin-stdlib` trong
-`.github/workflows/build.yml` lên bản mới hơn tương thích với phiên bản
-Android Gradle Plugin (AGP) mà `npx cap add android` tạo ra, hoặc hạ phiên
-bản `@capacitor/android` trong `package.json` xuống bản đã biết chạy ổn.
+Phiên bản Kotlin được đặt ở một nơi duy nhất: hằng số `KOTLIN_VERSION` đầu file
+`scripts/patch_android.py`. Tra bảng tương thích trong tài liệu "Configure a Gradle project" của
+Kotlin để chọn bản hợp với Android Gradle Plugin (AGP) mà `npx cap add android` tạo ra (xem
+`android/build.gradle`); hoặc hạ `@capacitor/android` trong `package.json` xuống bản đã chạy ổn.
+Lưu ý: từ AGP 9, Kotlin được tích hợp sẵn và không áp dụng plugin `kotlin-android` nữa — khi nâng
+lên Capacitor 9 cần sửa lại phần Kotlin trong script (script sẽ dừng và báo nếu gặp AGP 9).
 
 **Bấm "Lưu âm thanh" báo "hết bộ nhớ" với văn bản rất dài:**
 Giảm bớt độ dài văn bản (ứng dụng đã giới hạn 25.000 ký tự ở khung nhập),
@@ -309,11 +435,13 @@ cầu không có sẵn — hãy cài thêm giọng tiếng Việt theo hướng 
    cũ (mỗi lần chỉ 1 đoạn trong hàng đợi, có thể khựng nhẹ giữa các đoạn).
 
 **Tốc độ chỉ đổi với bộ đọc Google, các bộ đọc khác không đổi (sau v2.7 vẫn vậy):**
-1. Hãy chắc chắn đã build lại APK từ v2.7. Khi đổi tốc độ lần đầu với một bộ đọc, app mất
+1. **Từ v2.8** app trong APK dùng đường native làm đường chính — bản trước đó có thể đã đọc bằng Web
+   Speech của WebView (không có tốc độ phần mềm) trên máy mà WebView có giọng. Hãy build lại APK từ v2.8.
+2. Hãy chắc chắn đã build lại APK từ v2.7 trở lên. Khi đổi tốc độ lần đầu với một bộ đọc, app mất
    ~1–2 giây để đo, rồi hiện thông báo "app điều chỉnh bằng phần mềm" nếu cần.
-2. Nếu thấy thông báo "Không chỉnh được tốc độ bằng phần mềm trên máy này": bộ đọc xuất âm
+3. Nếu thấy thông báo "Không chỉnh được tốc độ bằng phần mềm trên máy này": bộ đọc xuất âm
    thanh không phải PCM 16-bit, hoặc thiết bị không tạo được AudioTrack — hãy dùng bộ đọc Google.
-3. Tốc độ phần mềm ở mức rất nhanh (2.0×) có thể nghe hơi "dẹt" hơn so với bộ đọc tự xử lý;
+4. Tốc độ phần mềm ở mức rất nhanh (2.0×) có thể nghe hơi "dẹt" hơn so với bộ đọc tự xử lý;
    đó là giới hạn của kỹ thuật co giãn thời gian. Chọn mức 1.25×–1.5× để nghe tự nhiên hơn.
 
 **Đổi tốc độ đọc nhưng không thấy thay đổi / file lưu có đoạn nhanh-chậm lạ:**
@@ -340,3 +468,20 @@ trên một máy/engine cụ thể:
    biến Trung Quốc có lớp quản lý pin riêng, mạnh hơn cả Doze gốc của
    Android) — có thể cần thêm ứng dụng vào danh sách "không tối ưu hoá pin"
    trong Cài đặt hệ thống.
+
+**Âm thanh dừng giữa chừng khi khóa màn hình (kể cả sau v2.8):**
+1. Từ v2.8 app chạy dịch vụ nền `mediaPlayback` trong lúc đọc. Hãy chắc chắn đã build lại APK từ v2.8 và
+   thấy thông báo "Đang đọc văn bản" khi đang đọc (Android 13+: có thể cần cấp quyền Thông báo; không
+   cấp thì thông báo bị ẩn nhưng dịch vụ vẫn chạy).
+2. Một số ROM (Xiaomi, Oppo, Vivo, Huawei...) có lớp quản lý pin riêng mạnh hơn Android gốc và vẫn có thể
+   dừng app. Vào Cài đặt hệ thống > Pin > đặt "Đọc Văn Bản" ở chế độ **không giới hạn / không tối ưu hóa**
+   và bật "Tự khởi động"/"Chạy nền" nếu có.
+3. Nếu vẫn gặp trên một máy cụ thể, xem logcat với từ khóa `TtsKeepAliveService` — mọi lỗi khi bật
+   dịch vụ được ghi ở đó (ví dụ hệ thống từ chối vì app đang ở nền).
+
+**Lưu file báo lỗi (v2.8 trở đi hiện đúng nguyên nhân):**
+- "Lỗi khi ghi file âm thanh: Đoạn N có định dạng âm thanh ... khác đoạn đầu ... và không thể tự đổi":
+  bộ đọc xuất định dạng không phải PCM 16-bit — chọn bộ đọc/giọng khác rồi lưu lại.
+- "Văn bản quá dài khiến thiết bị hết bộ nhớ khi xử lý": rút ngắn hoặc chia nhỏ văn bản.
+- "Lỗi khi ghi file âm thanh: Không mở được file đích trong thư viện âm thanh.": máy từ chối ghi vào
+  thư mục Music — kiểm tra dung lượng trống của máy.

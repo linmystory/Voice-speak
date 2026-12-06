@@ -1,0 +1,23 @@
+# Tự động mở Pull Request khi có bản mới của các thành phần build, để không bị tụt hậu.
+# Dependabot KHÔNG tự gộp: bạn xem PR, chờ workflow "Build Android APK" chạy xanh rồi mới gộp.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      # 3 gói Capacitor PHẢI cùng phiên bản -> luôn nâng chung trong 1 PR.
+      capacitor:
+        patterns:
+          - "@capacitor/*"
+    ignore:
+      # Nâng MAJOR của Capacitor (ví dụ 8 -> 9) kéo theo đổi Android Gradle Plugin/Kotlin nên cần
+      # chỉnh scripts/patch_android.py bằng tay — không để Dependabot tự mở PR sẽ làm build đỏ.
+      - dependency-name: "@capacitor/*"
+        update-types: ["version-update:semver-major"]

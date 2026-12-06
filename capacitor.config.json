@@ -2,7 +2,14 @@
   "appId": "com.docdoc.app",
   "appName": "Đọc Văn Bản",
   "webDir": "www",
+  "backgroundColor": "#0a0e17",
   "android": {
     "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK"
+    }
   }
 }

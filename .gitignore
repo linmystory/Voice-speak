@@ -1,0 +1,18 @@
+# Thư mục do công cụ sinh ra — KHÔNG commit.
+# (Chú thích phải nằm riêng một dòng: .gitignore không hỗ trợ chú thích cuối dòng.)
+node_modules/
+
+# Do `npx cap add android` sinh ra mỗi lần build (CI làm việc này).
+# Dấu / ở đầu = chỉ thư mục ở GỐC dự án. Nếu viết `android/` trần thì git sẽ bỏ qua cả
+# tests/shadow/android/ (mã test cần được commit).
+/android/
+
+.gradle/
+build/
+*.log
+.DS_Store
+local.properties
+
+# Khóa ký ứng dụng: tuyệt đối không đưa lên repo (dùng GitHub Secrets, xem HUONG_DAN_CAI_DAT.md).
+*.jks
+*.keystore

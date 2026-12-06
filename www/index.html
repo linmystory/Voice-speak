@@ -165,6 +165,15 @@
   }
   .dot.active { background: var(--success); box-shadow: 0 0 8px var(--success); animation: pulse 1s infinite; }
   @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
+  /* Người dùng bật "Giảm chuyển động" trong Cài đặt hệ thống: tắt hiệu ứng nhấp nháy/trượt. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 
   .toast {
     position: fixed;
@@ -463,6 +472,8 @@
 
   let voicesByEngine = {};   // { engineKey: [voice, voice, ...] }
   let nativeEngineLabels = {}; // { engineKey(package name): label hiển thị } — chỉ dùng khi ttsMode === 'native'
+  let activeNativeEngineKey = ''; // bộ đọc native đang THẬT SỰ hoạt động (để hoàn tác dropdown khi đổi bộ đọc thất bại)
+  let lastNativeFailureMessage = ''; // lý do native không dùng được (hiển thị nếu Web Speech dự phòng cũng không có giọng)
   let allVoices = [];
   let isSpeaking = false;    // đang thực sự phát âm thanh (nút chính đang ở trạng thái ⏹ Dừng)
   let toastTimer = null;
@@ -493,7 +504,11 @@
     toast.textContent = msg;
     toast.classList.toggle('error', !!isError);
     toast.classList.add('show');
-    toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+    // Thông báo dài cần thời gian đọc lâu hơn (nhất là với người dùng TalkBack): tối thiểu 3 giây,
+    // cộng thêm khoảng 50 ms mỗi ký tự, tối đa 9 giây. Bản cũ luôn ẩn sau 3 giây nên các thông báo
+    // lỗi dài (có hướng dẫn cách khắc phục) biến mất trước khi kịp đọc xong.
+    const duration = Math.max(3000, Math.min(9000, 2000 + String(msg).length * 50));
+    toastTimer = setTimeout(() => toast.classList.remove('show'), duration);
   }
 
   // ---------- Char counter ----------
@@ -717,7 +732,9 @@
       const opt = document.createElement('option');
       opt.value = v.voiceURI || v.name;
       const flag = isVietnameseVoice(v) ? '🇻🇳 ' : '';
-      opt.textContent = flag + v.name + ' (' + v.lang + ')';
+      // Giọng cần Internet (plugin native báo network === true): đánh dấu để người dùng biết vì sao
+      // nó có thể không đọc được khi offline.
+      opt.textContent = flag + v.name + ' (' + v.lang + ')' + (v.network === true ? ' ☁ cần mạng' : '');
       voiceSelect.appendChild(opt);
     });
   }
@@ -749,10 +766,17 @@
       statusText.textContent = 'Đang chuyển bộ đọc...';
       try {
         await plugin.setEngine({ engineName: engineKey });
+        activeNativeEngineKey = engineKey;
         statusText.textContent = 'Sẵn sàng';
       } catch (e) {
         const msg = (e && e.message) ? e.message : String(e);
         showToast('Không thể chuyển sang bộ đọc này: ' + msg, true);
+        // Trả dropdown về bộ đọc đang thật sự hoạt động. Nếu không, danh sách giọng hiển thị là của
+        // bộ đọc MỚI nhưng engine thật vẫn là bộ đọc CŨ -> chọn giọng xong bấm Phát sẽ đọc sai giọng.
+        if (activeNativeEngineKey && voicesByEngine[activeNativeEngineKey]) {
+          engineSelect.value = activeNativeEngineKey;
+          populateVoiceSelect(activeNativeEngineKey);
+        }
         statusText.textContent = 'Sẵn sàng';
       } finally {
         engineSelect.disabled = false;
@@ -1025,10 +1049,13 @@
       statusText.textContent = 'Đã dừng do lỗi';
     } else if (!result || !result.cancelled) {
       statusText.textContent = 'Đã đọc xong';
+    } else {
+      // result.cancelled === true nhưng phiên này CHƯA bị JS vô hiệu hóa (đã return ở trên nếu có):
+      // nghĩa là việc đọc bị dừng từ BÊN NGOÀI — ví dụ bấm nút "Dừng" trên thông báo của dịch vụ
+      // nền. Thao tác Dừng/Tua/Lưu file ngay trong app đã tự đặt statusText của nó rồi.
+      const shown = Math.min(queueIndex + 1, speechQueue.length);
+      statusText.textContent = 'Đã dừng (đoạn ' + shown + ' / ' + speechQueue.length + ')';
     }
-    // Nếu result.cancelled === true: đây là do người dùng chủ động Dừng/Tua/
-    // Lưu file — nơi gọi thao tác đó đã tự đặt statusText phù hợp rồi, không
-    // ghi đè ở đây.
   }
 
   async function startSpeakingNative(text) {
@@ -1206,6 +1233,27 @@
     return null;
   }
 
+  // Đang chạy trong APK Capacitor có plugin native của app này (khác với mở bằng trình duyệt thường)?
+  function isNativeApp() {
+    try {
+      const cap = window.Capacitor;
+      if (!cap || !getNativeTtsPlugin()) return false;
+      // isNativePlatform() là API chính thức của Capacitor 3+; thiếu thì coi việc có plugin là đủ.
+      return typeof cap.isNativePlatform === 'function' ? !!cap.isNativePlatform() : true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Bỏ các giọng mà engine có LIỆT KÊ nhưng CHƯA TẢI dữ liệu về máy (installed === false): chọn nhầm
+  // giọng đó sẽ đọc im lặng hoặc báo lỗi. Nếu engine không có giọng nào đã cài thì giữ nguyên danh
+  // sách (phòng engine khai báo sai cờ) để không làm mất cả bộ đọc.
+  function keepInstalledVoices(voices) {
+    if (!Array.isArray(voices)) return [];
+    const installed = voices.filter(v => v && v.installed !== false);
+    return installed.length > 0 ? installed : voices;
+  }
+
   function setSaveButtonState(state) {
     // state: 'idle' | 'processing' | 'disabled'
     btnSaveAudio.classList.toggle('processing', state === 'processing');
@@ -1338,14 +1386,25 @@
     return last;
   }
 
-  async function tryNativeFallback() {
+  // Trả về true nếu chế độ native đã sẵn sàng, false nếu không. quietFailure = true: KHÔNG báo lỗi ra
+  // giao diện khi thất bại (chỉ ghi lý do vào lastNativeFailureMessage) vì người gọi còn phương án
+  // Web Speech dự phòng và sẽ tự quyết định (xem startNativeFirst).
+  async function tryNativeFallback(opts) {
+    const quiet = !!(opts && opts.quietFailure);
+    function fail(toastMsg, statusMsg) {
+      lastNativeFailureMessage = toastMsg;
+      if (!quiet) {
+        showToast(toastMsg, true);
+        btnSpeak.disabled = true;
+        statusText.textContent = statusMsg;
+        ttsMode = 'none';
+      }
+      return false;
+    }
+
     const plugin = getNativeTtsPlugin();
     if (!plugin) {
-      showToast('Thiết bị hoặc trình duyệt của bạn không hỗ trợ tính năng đọc giọng nói.', true);
-      btnSpeak.disabled = true;
-      statusText.textContent = 'Không hỗ trợ đọc giọng nói';
-      ttsMode = 'none';
-      return;
+      return fail('Thiết bị hoặc trình duyệt của bạn không hỗ trợ tính năng đọc giọng nói.', 'Không hỗ trợ đọc giọng nói');
     }
 
     // Khoá nút Phát trong lúc liệt kê bộ đọc/giọng (có thể vài giây): chạm vào lúc này
@@ -1356,11 +1415,7 @@
     try {
       const engineStatus = await waitForNativeEngineStatus(plugin, 6000);
       if (engineStatus && engineStatus.status === 'error') {
-        showToast(engineStatus.message || 'Bộ máy Text-to-Speech gặp lỗi và không sẵn sàng.', true);
-        btnSpeak.disabled = true;
-        statusText.textContent = 'Không có bộ đọc khả dụng';
-        ttsMode = 'none';
-        return;
+        return fail(engineStatus.message || 'Bộ máy Text-to-Speech gặp lỗi và không sẵn sàng.', 'Không có bộ đọc khả dụng');
       }
     } catch (e) {
       // Không xác định được trạng thái engine, vẫn thử getVoices() bên dưới
@@ -1372,16 +1427,13 @@
     try {
       const result = await plugin.getEnginesWithVoices();
       const engines = (result && result.engines) || [];
-      // Chỉ giữ những bộ đọc thực sự có ít nhất 1 giọng đọc dùng được
-      // (một số engine cài trên máy nhưng chưa tải gói giọng nào).
+      // Chỉ giữ những bộ đọc thực sự có ít nhất 1 giọng đọc dùng được (một số engine cài trên máy
+      // nhưng chưa tải gói giọng nào) và bỏ các giọng CHƯA TẢI dữ liệu về máy.
+      engines.forEach(e => { if (Array.isArray(e.voices)) e.voices = keepInstalledVoices(e.voices); });
       const usable = engines.filter(e => Array.isArray(e.voices) && e.voices.length > 0);
 
       if (usable.length === 0) {
-        showToast('Không tìm thấy giọng đọc nào trên máy. Vào Cài đặt > Ngôn ngữ > Chuyển văn bản thành giọng nói để cài giọng.', true);
-        btnSpeak.disabled = true;
-        statusText.textContent = 'Không có giọng đọc';
-        ttsMode = 'none';
-        return;
+        return fail('Không tìm thấy giọng đọc nào trên máy. Vào Cài đặt > Ngôn ngữ > Chuyển văn bản thành giọng nói để cài giọng.', 'Không có giọng đọc');
       }
 
       ttsMode = 'native';
@@ -1419,32 +1471,35 @@
 
       // Nếu bộ đọc tốt nhất (ưu tiên tiếng Việt) không trùng engine mặc định
       // hệ thống đang dùng, chuyển plugin sang đúng engine đó ngay từ đầu.
-      if (firstEngineKey && firstEngineKey !== (result.activeEngine || '')) {
+      let appliedEngineKey = result.activeEngine || '';
+      if (firstEngineKey && firstEngineKey !== appliedEngineKey) {
         try {
           await plugin.setEngine({ engineName: firstEngineKey });
+          appliedEngineKey = firstEngineKey;
         } catch (e) {
-          // Không chuyển được thì vẫn dùng engine mặc định của hệ thống —
-          // không chặn người dùng, chỉ là danh sách giọng hiển thị có thể
-          // chưa khớp 100% với giọng thực sự phát ra cho tới khi họ tự đổi
-          // bộ đọc trong dropdown.
+          // Không chuyển được thì vẫn dùng engine mặc định của hệ thống — không chặn người dùng.
+          // Đồng bộ lại dropdown với engine thật sự đang chạy (nếu biết nó là cái nào) để danh sách
+          // giọng hiển thị khớp với giọng thực sự phát ra.
+          if (appliedEngineKey && voicesByEngine[appliedEngineKey]) {
+            engineSelect.value = appliedEngineKey;
+            populateVoiceSelect(appliedEngineKey);
+          }
         }
       }
+      activeNativeEngineKey = appliedEngineKey || firstEngineKey;
 
       btnSpeak.disabled = false;
       statusText.textContent = 'Sẵn sàng';
+      return true;
     } catch (e) {
       // Tương thích ngược: nếu APK được build từ bản plugin cũ hơn (chưa có
       // getEnginesWithVoices), rơi về getVoices() chỉ lấy giọng của engine
       // mặc định — còn hơn là không đọc được gì.
       try {
         const result = await plugin.getVoices();
-        const voices = (result && result.voices) || [];
+        const voices = keepInstalledVoices((result && result.voices) || []);
         if (voices.length === 0) {
-          showToast('Không tìm thấy giọng đọc nào trên máy. Vào Cài đặt > Ngôn ngữ > Chuyển văn bản thành giọng nói để cài giọng.', true);
-          btnSpeak.disabled = true;
-          statusText.textContent = 'Không có giọng đọc';
-          ttsMode = 'none';
-          return;
+          return fail('Không tìm thấy giọng đọc nào trên máy. Vào Cài đặt > Ngôn ngữ > Chuyển văn bản thành giọng nói để cài giọng.', 'Không có giọng đọc');
         }
         ttsMode = 'native';
         allVoices = voices;
@@ -1457,16 +1512,52 @@
         opt.textContent = 'Bộ đọc hệ thống Android' + (viCount > 0 ? ' 🇻🇳 (' + viCount + ' giọng Việt)' : ' (' + voices.length + ' giọng)');
         engineSelect.appendChild(opt);
         populateVoiceSelect('Bộ đọc hệ thống Android');
+        activeNativeEngineKey = 'Bộ đọc hệ thống Android';
         btnSpeak.disabled = false;
         statusText.textContent = 'Sẵn sàng';
+        return true;
       } catch (e2) {
         const msg = (e2 && e2.message) ? e2.message : String(e2);
-        showToast('Không lấy được danh sách giọng đọc: ' + msg, true);
-        btnSpeak.disabled = true;
-        statusText.textContent = 'Lỗi bộ đọc';
-        ttsMode = 'none';
+        return fail('Không lấy được danh sách giọng đọc: ' + msg, 'Lỗi bộ đọc');
       }
     }
+  }
+
+  // Đường CHÍNH khi chạy trong APK: dùng thẳng plugin native (đủ tính năng: chọn bộ đọc, tốc độ
+  // phần mềm, chống TalkBack chen ngang, dịch vụ nền khi khóa màn hình). Web Speech API của WebView
+  // Android thường thiếu giọng/không đổi được tốc độ nên chỉ còn là phương án DỰ PHÒNG khi native
+  // không có bộ đọc hay giọng nào. Bản cũ làm ngược lại: thử Web Speech trước và chỉ chuyển sang
+  // native khi WebView không có giọng nào -> trên máy mà WebView có giọng, mọi tính năng native
+  // (đặc biệt chỉnh tốc độ cho bộ đọc không phải Google) không bao giờ được dùng tới.
+  async function startNativeFirst() {
+    const ok = await tryNativeFallback({ quietFailure: synthSupported });
+    if (ok || !synthSupported) return;
+
+    ttsMode = 'web';
+    const enableWeb = () => {
+      btnSpeak.disabled = false;
+      statusText.textContent = 'Sẵn sàng';
+    };
+    if (loadVoices()) {
+      enableWeb();
+      return;
+    }
+    window.speechSynthesis.onvoiceschanged = () => {
+      try { if (loadVoices()) enableWeb(); } catch (e) { console.error(e); }
+    };
+    setTimeout(() => {
+      try { if (allVoices.length === 0) loadVoices(); } catch (e) { console.error(e); }
+      if (allVoices.length > 0) {
+        enableWeb();
+        return;
+      }
+      // Cả native lẫn Web Speech đều không có giọng: báo đúng lý do của đường native.
+      window.speechSynthesis.onvoiceschanged = null;
+      ttsMode = 'none';
+      btnSpeak.disabled = true;
+      statusText.textContent = 'Không có giọng đọc';
+      showToast(lastNativeFailureMessage || 'Không tìm thấy giọng đọc nào trên máy.', true);
+    }, 1500);
   }
 
   // Chỉ chạy đúng 1 lần: nếu script được nạp khi readyState đã là 'interactive'
@@ -1478,6 +1569,12 @@
     initialized = true;
     try {
       updateCharCount();
+
+      // Trong APK có plugin native -> dùng native làm đường chính (xem startNativeFirst).
+      if (isNativeApp()) {
+        startNativeFirst();
+        return;
+      }
 
       if (!synthSupported) {
         tryNativeFallback();
