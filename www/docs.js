@@ -1,0 +1,87 @@
+// Đọc tệp PDF / ePub thành danh sách phần [{title, text}]
+(() => {
+  const MARKS = { a: 'ùá,øà,ûả,õã,ïạ,êă,éắ,èằ,úẳ,üẵ,ëặ,ââ,áấ,àầ,åẩ,ãẫ,äậ', e: 'ùé,øè,ûẻ,õẽ,ïẹ,âê,áế,àề,åể,ãễ,äệ',
+    o: 'ùó,øò,ûỏ,õõ,ïọ,âô,áố,àồ,åổ,ãỗ,äộ', u: 'ùú,øù,ûủ,õũ,ïụ', y: 'ùý,øỳ,ûỷ,õỹ', 'ô': 'ùớ,øờ,ûở,õỡ,ïợ', 'ö': 'ùứ,øừ,ûử,õữ,ïự' };
+  const map = { 'ô': 'ơ', 'ö': 'ư', 'í': 'í', 'ì': 'ì', 'æ': 'ỉ', 'ó': 'ĩ', 'ò': 'ị', 'î': 'ỵ', 'ñ': 'đ' };
+  for (const base in MARKS) for (const p of MARKS[base].split(',')) map[base + p[0]] = p[1];
+  for (const [k, v] of Object.entries(map)) { map[k.toUpperCase()] = v.toUpperCase(); if (k[1]) map[k[0].toUpperCase() + k[1]] = v.toUpperCase(); }
+  const rx = new RegExp(Object.keys(map).sort((a, b) => b.length - a.length).join('|'), 'g');
+  const isVni = s => (s.match(/[ạ-ỹưđ]/gi) || []).length < s.length / 500 && (s.match(/[aeouy][ùøûõï]|ñ|ö/gi) || []).length > s.length / 200;
+  const fromVni = s => s.replace(rx, m => map[m]);
+  const HEAD = /^(chương|phần)\s+([ivxl]+|\d+)\b.{0,60}$/i;
+
+  function parts(chapters) { // mỗi phần vừa ô văn bản
+    return chapters.flatMap(({ title, text }) => {
+      const out = [];
+      while (text.length > 24000) {
+        let cut = Math.max(text.lastIndexOf('\n', 24000), text.lastIndexOf('. ', 24000) + 1);
+        if (cut < 12000) cut = text.lastIndexOf(' ', 24000);
+        if (cut < 1) cut = 24000;
+        out.push(text.slice(0, cut)); text = text.slice(cut).trim();
+      }
+      out.push(text);
+      return out.filter(Boolean).map((t, i) => ({ title: out.length > 1 ? `${title} (${i + 1})` : title, text: t }));
+    });
+  }
+
+  async function pdf(lib, data, progress) {
+    const task = lib.getDocument({ data, isEvalSupported: false });
+    try {
+      const doc = await task.promise, pages = [];
+      for (let n = 1; n <= doc.numPages; n++) {
+        const page = await doc.getPage(n);
+        const items = (await page.getTextContent()).items;
+        pages.push(items.map(i => i.str + (i.hasEOL ? '\n' : '')).join('').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean));
+        page.cleanup();
+        if (n % 20 === 0) progress?.(`Đang đọc trang ${n}/${doc.numPages}…`);
+      }
+      const all = pages.flat().join('\n');
+      if (all.length < doc.numPages * 40) throw new Error('PDF này có vẻ là bản scan, chưa hỗ trợ OCR.');
+      const fix = isVni(all) ? fromVni : s => s;
+      // đầu/cuối trang lặp lại (header, footer, số trang)
+      const key = l => l.replace(/\b([ivxl]+|\d+)\b/gi, '#');
+      const edges = p => [...new Set([0, 1, p.length - 2, p.length - 1])].filter(i => p[i] !== undefined);
+      const count = {};
+      pages.forEach(p => edges(p).forEach(i => count[key(p[i])] = (count[key(p[i])] || 0) + 1));
+      const chapters = [{ title: 'Mở đầu', text: '' }];
+      pages.forEach(p => {
+        const drop = new Set(edges(p).filter(i => !HEAD.test(fix(p[i])) && count[key(p[i])] >= 5));
+        p.filter((l, i) => !drop.has(i)).map(fix).forEach((line, i) => {
+          if (i < 4 && HEAD.test(line) && !/\.{3}/.test(line)) chapters.push({ title: line, text: '' });
+          const c = chapters[chapters.length - 1];
+          c.text += line + (/[.!?…:]$/.test(line) || HEAD.test(line) ? '\n' : ' ');
+        });
+      });
+      return parts(chapters.map(c => ({ title: c.title, text: c.text.trim().normalize('NFC') })));
+    } finally { await task.destroy(); }
+  }
+
+  async function epub(JSZip, data, Parser) {
+    const zip = await JSZip.loadAsync(data);
+    const read = async path => { const f = zip.file(path); if (!f) throw new Error('ePub thiếu tệp: ' + path); return f.async('string'); };
+    const xml = async path => new Parser().parseFromString(await read(path), 'text/xml');
+    if (zip.file('META-INF/encryption.xml')) {
+      const methods = [...(await xml('META-INF/encryption.xml')).getElementsByTagNameNS('*', 'EncryptionMethod')];
+      if (methods.some(m => !/obfuscation|pdf\/enc#RC/.test(m.getAttribute('Algorithm')))) throw new Error('Sách có khóa DRM, không đọc được.');
+    }
+    const opfPath = (await xml('META-INF/container.xml')).getElementsByTagNameNS('*', 'rootfile')[0].getAttribute('full-path');
+    const opf = await xml(opfPath), dir = opfPath.replace(/[^/]*$/, '');
+    const items = new Map([...opf.getElementsByTagNameNS('*', 'item')].map(i => [i.getAttribute('id'), i.getAttribute('href')]));
+    const chapters = []; let total = 0;
+    for (const ref of opf.getElementsByTagNameNS('*', 'itemref')) {
+      const href = items.get(ref.getAttribute('idref'));
+      if (!href) continue;
+      const path = new URL(href, 'https://x/' + dir).pathname.slice(1);
+      const html = await read(decodeURIComponent(path));
+      if ((total += html.length) > 2e7) throw new Error('Sách quá lớn.');
+      const doc = new Parser().parseFromString(html, 'text/html');
+      const blocks = [...doc.body.querySelectorAll('h1,h2,h3,h4,p,li,div')].filter(n => !n.querySelector('h1,h2,h3,h4,p,li,div'));
+      const text = blocks.map(n => n.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).map(t => /[.!?…:]$/.test(t) ? t : t + '.').join('\n').normalize('NFC');
+      if (text) chapters.push({ title: doc.querySelector('h1,h2,h3')?.textContent.trim() || `Phần ${chapters.length + 1}`, text });
+    }
+    return parts(chapters);
+  }
+
+  const api = { pdf, epub, fromVni, isVni };
+  if (typeof module !== 'undefined') module.exports = api; else window.Docs = api;
+})();
