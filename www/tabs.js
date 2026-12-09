@@ -10,6 +10,19 @@
     ['Kinh tế', 'kinh-doanh', 'kinh-doanh'], ['Pháp luật', 'phap-luat', 'phap-luat'], ['Giáo dục', 'giao-duc', 'giao-duc'],
     ['Sức khỏe', 'suc-khoe', 'suc-khoe'], ['Đời sống', 'gia-dinh', 'nhip-song-tre'], ['Thể thao', 'the-thao', 'the-thao'],
     ['Giải trí', 'giai-tri', 'giai-tri'], ['Công nghệ', 'khoa-hoc-cong-nghe', 'nhip-song-so'], ['Xe', 'oto-xe-may', 'xe']];
+  const slugs = (list, make) => list.split(' ').map(make);
+  let PAPERS = [
+    ['VnExpress', CATS.map(c => `https://vnexpress.net/rss/${c[1]}.rss`)],
+    ['Tuổi Trẻ', CATS.map(c => `https://tuoitre.vn/${c[2]}.rss`)],
+    ['Thanh Niên', slugs('home thoi-su the-gioi kinh-te thoi-su/phap-luat giao-duc suc-khoe doi-song the-thao giai-tri cong-nghe xe', x => `https://thanhnien.vn/rss/${x}.rss`)],
+    ['Dân Trí', slugs('home xa-hoi the-gioi kinh-doanh phap-luat giao-duc suc-khoe doi-song the-thao giai-tri cong-nghe o-to-xe-may', x => `https://dantri.com.vn/rss/${x}.rss`)],
+    // số = vị trí trong CATS; báo chỉ hiện ở danh mục có link
+    ['VietNamNet', slugs('home thoi-su the-gioi kinh-doanh phap-luat giao-duc suc-khoe doi-song the-thao giai-tri cong-nghe oto-xe-may', x => `https://vietnamnet.vn/rss/${x}.rss`)],
+    ['VOV', slugs('home xa-hoi the-gioi kinh-te phap-luat', x => `https://vov.vn/rss/${x}.rss`)],
+    ['GenK (công nghệ)', { 0: 'https://genk.vn/rss/home.rss', 10: 'https://genk.vn/rss/cong-nghe.rss', 11: 'https://genk.vn/rss/xe.rss' }],
+    ['VnEconomy', { 3: 'https://vneconomy.vn/tai-chinh.rss' }],
+    ['CafeF', { 3: 'https://cafef.vn/tai-chinh-ngan-hang.rss' }],
+    ['VietnamBiz', { 3: 'https://vietnambiz.vn/tai-chinh.rss' }]];
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -18,7 +31,7 @@
 .tabs button{flex:1;border:0;background:none;color:inherit;font-size:12px;padding:8px 2px;opacity:.6}.tabs button.on{opacity:1;font-weight:700}
 .pane{padding:8px}.pane select,.pane input,.pane>button{width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px}
 .item{display:block;width:100%;text-align:left;padding:12px;margin-bottom:6px;border:1px solid #8886;border-radius:10px;background:none;color:inherit;font-size:15px}
-.item small{display:block;opacity:.7}.item.read{opacity:.5}`));
+.item small{display:block;opacity:.7}.item.read{opacity:.5}.item.now{border:2px solid}.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:Canvas;color:CanvasText;padding-top:4px}.row{display:flex;gap:6px;margin-bottom:6px}.row>*{flex:1;margin:0!important;padding:10px}`));
   const pane = el('div', '', 'pane'), nav = el('nav', '', 'tabs');
   app.append(pane); document.body.append(nav);
 
@@ -27,9 +40,27 @@
     const http = window.Capacitor?.Plugins?.CapacitorHttp;
     if (!http) throw new Error('Chức năng này chỉ chạy trong app Android');
     const r = await http.get({ url, responseType: 'text', connectTimeout: 10000, readTimeout: 15000 });
-    if (r.status !== 200 || typeof r.data !== 'string') throw new Error('Không tải được (mã ' + r.status + ')');
+    if (r.url && !/^https:\/\//i.test(r.url)) throw new Error('Trang chuyển hướng sang địa chỉ không an toàn');
+    if (r.status !== 200 || r.data == null) throw new Error('Không tải được (mã ' + r.status + ')');
+    if (typeof r.data !== 'string') r.data = JSON.stringify(r.data);
     if (r.data.length > 3e6) throw new Error('Trang quá lớn');
     return r.data;
+  }
+
+  // Danh sách báo tải từ GitHub; lỗi thì giữ bản đã lưu hoặc bản có sẵn
+  const valid = list => Array.isArray(list) && list.length > 0 && list.length <= 40 && list.every(p =>
+    Array.isArray(p) && typeof p[0] === 'string' && p[1] && Object.values(p[1]).every(u => typeof u === 'string' && u.startsWith('https://')));
+  const cached = load('papers', null);
+  if (valid(cached)) PAPERS = cached;
+  async function refreshPapers() {
+    try {
+      const source = (await (await fetch('papers-url.txt')).text()).trim();
+      if (!source.startsWith('https://raw.githubusercontent.com/')) return false;
+      const list = JSON.parse(await get(source)).papers;
+      if (!valid(list) || JSON.stringify(list) === JSON.stringify(PAPERS)) return false;
+      PAPERS = list; save('papers', list);
+      return true;
+    } catch { return false; }
   }
 
   let request = 0; // chỉ lần bấm mới nhất được phát
@@ -68,52 +99,67 @@
     return true;
   }
 
-  let book = null; // giữ sách đang mở khi đổi tab
+  function stepper(what, step) {
+    const row = el('div', '', 'row');
+    [[-1, '⏮ ' + what + ' trước'], [1, what + ' tiếp ⏭']].forEach(([d, label]) => { const b = el('button', label); b.onclick = () => step(d); row.append(b); });
+    return row;
+  }
+  const mark = (list, i) => [...list.children].forEach((b, n) => b.classList.toggle('now', n === i));
+
+  const books = {}; // pdf và epub giữ riêng
   function showFile(status) {
-    const pick = el('input'), list = el('div'); pick.type = 'file'; pick.accept = '.pdf,.epub,application/pdf,application/epub+zip';
+    const bar = el('div', '', 'bar'), kind = el('select'), pick = el('input'), list = el('div');
+    kind.append(new Option('Sách PDF', 'pdf'), new Option('Sách ePub', 'epub'));
+    kind.value = load('kind', 'pdf'); pick.type = 'file';
+    const open = async i => {
+      const book = books[kind.value];
+      if (!book || !book.parts[i]) { status.textContent = 'Không còn chương.'; return; }
+      if (await send(book.parts[i].text, status, ++request)) { book.at = i; save('pos:' + book.name, i); mark(list, i); }
+    };
     const render = () => {
-      list.replaceChildren();
-      if (!book) return;
-      const at = load('pos:' + book.name, -1);
-      book.parts.forEach((part, i) => {
-        const b = el('button', (i === at ? '🔖 ' : '') + part.title, 'item');
-        b.onclick = async () => { if (await send(part.text, status, ++request)) { save('pos:' + book.name, i); render(); } };
-        list.append(b);
-      });
+      pick.accept = kind.value === 'pdf' ? '.pdf,application/pdf' : '.epub,application/epub+zip';
+      const book = books[kind.value];
+      news.items = []; news.at = -1;
+    list.replaceChildren(); status.textContent = book ? book.name : 'Chọn một tệp.';
+      book?.parts.forEach((part, i) => { const b = el('button', part.title, 'item'); b.onclick = () => open(i); list.append(b); });
+      if (book) mark(list, book.at);
     };
     let opening = 0;
+    kind.onchange = () => { opening++; save('kind', kind.value); render(); };
     pick.onchange = async () => {
-      const f = pick.files[0], mine = ++opening;
+      const f = pick.files[0], mine = ++opening, type = kind.value;
       if (!f) return;
-      book = null; render(); status.textContent = 'Đang mở…';
+      status.textContent = 'Đang mở…';
       try {
         if (f.size > 8e7) throw new Error('Tệp quá lớn (trên 80 MB).');
         const data = await f.arrayBuffer();
         let parts;
-        if (/\.epub$/i.test(f.name)) parts = await window.Docs.epub(window.JSZip, data, DOMParser);
+        if (type === 'epub') parts = await window.Docs.epub(window.JSZip, data, DOMParser);
         else {
           const lib = await import('./pdf.min.js');
           lib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
-          parts = await window.Docs.pdf(lib, data, t => { status.textContent = t; });
+          parts = await window.Docs.pdf(lib, data, m => { status.textContent = m; });
         }
         if (mine !== opening) return;
-        book = { name: f.name, parts }; status.textContent = f.name; render();
-      } catch (e) { status.textContent = 'Không mở được: ' + e.message; }
+        books[type] = { name: f.name, parts, at: load('pos:' + f.name, -1) }; render();
+      } catch (e) { if (mine === opening) status.textContent = 'Không mở được: ' + e.message; }
     };
-    pane.append(pick, status, list); render();
+    bar.append(kind, stepper('Chương', d => open((books[kind.value]?.at ?? -1) + d)));
+    pane.append(bar, pick, status, list); render();
   }
 
   let listing = 0;
-  async function showNews(cat, list, status) {
+  async function showNews(cat, paper, list, status, news) {
     const mine = ++listing;
     list.replaceChildren(); status.textContent = 'Đang tải tin…';
-    const c = CATS[cat];
-    const sources = [['VnExpress', `https://vnexpress.net/rss/${c[1]}.rss`], ['Tuổi Trẻ', `https://tuoitre.vn/${c[2]}.rss`]];
+    const sources = PAPERS.filter((p, i) => paper < 0 || i === paper).map(p => [p[0], p[1][cat]]).filter(s => s[1]);
+    if (!sources.length) { status.textContent = 'Báo này không có danh mục đã chọn.'; return; }
     const results = await Promise.allSettled(sources.map(async ([name, url]) => {
       const xml = new DOMParser().parseFromString(await get(url), 'text/xml');
       const items = [...xml.querySelectorAll('item')].map(i => {
         const val = t => i.querySelector(t)?.textContent.trim() || '';
-        return { name, title: val('title'), link: val('link'), time: Date.parse(val('pubDate')) || 0 };
+        const plain = s => new DOMParser().parseFromString(s, 'text/html').body.textContent;
+        return { name, title: plain(val('title')), link: val('link'), time: Date.parse(val('pubDate').replace(/(\+07|GMT\+7)$/, '+0700')) || 0 };
       }).filter(a => a.title && a.link);
       if (!items.length) throw new Error('rỗng');
       return items;
@@ -122,10 +168,11 @@
     const failed = sources.filter((s, i) => results[i].status === 'rejected').map(s => s[0]);
     status.textContent = failed.length ? 'Không tải được: ' + failed.join(', ') : '';
     const read = load('readLinks', []);
-    results.flatMap(r => r.value || []).sort((a, b) => b.time - a.time).slice(0, 60).forEach(a => {
+    news.items = results.flatMap(r => r.value || []).sort((a, b) => b.time - a.time).slice(0, 150);
+    news.items.forEach((a, i) => {
       const b = el('button', a.title, 'item' + (read.includes(a.link) ? ' read' : ''));
       b.append(el('small', a.name + (a.time ? ' · ' + new Date(a.time).toLocaleString('vi-VN') : '')));
-      b.onclick = async () => { if (await readUrl(a.link, status)) { b.classList.add('read'); save('readLinks', [a.link, ...load('readLinks', [])].slice(0, 500)); } };
+      b.onclick = () => news.open(i);
       list.append(b);
     });
   }
@@ -138,10 +185,22 @@
     save('tab', id);
     const status = el('p'); status.setAttribute('role', 'status');
     if (id === 'news') {
-      const select = el('select'), list = el('div');
+      const bar = el('div', '', 'bar'), row = el('div', '', 'row'), paper = el('select'), select = el('select'), list = el('div');
+      const fill = () => { paper.replaceChildren(new Option('Tất cả báo', -1)); PAPERS.forEach((p, i) => paper.append(new Option(p[0], i))); };
+      fill();
       CATS.forEach((c, i) => select.append(new Option(c[0], i)));
-      select.onchange = () => showNews(+select.value, list, status);
-      pane.append(select, status, list); showNews(0, list, status);
+      const news = { items: [], at: -1, open: async i => {
+        const a = news.items[i];
+        if (!a) { status.textContent = 'Không còn bài.'; return; }
+        news.at = i; mark(list, i);
+        if (await readUrl(a.link, status)) { list.children[i]?.classList.add('read'); save('readLinks', [a.link, ...load('readLinks', [])].slice(0, 500)); }
+      } };
+      paper.onchange = select.onchange = () => showNews(+select.value, +paper.value, list, status, news);
+      const reload = el('button', '🔄 Làm mới');
+      reload.onclick = async () => { if (await refreshPapers()) fill(); select.onchange(); };
+      row.append(paper, select); bar.append(row, stepper('Bài', d => news.open(news.at + d)), reload);
+      pane.append(bar, status, list); select.onchange();
+      refreshPapers().then(changed => { if (changed && paper.isConnected) { fill(); select.onchange(); } });
     } else if (id === 'web') {
       const url = el('input'); url.type = 'url'; url.placeholder = 'Dán link https://…';
       const go = el('button', '▶️ Đọc trang này'); go.onclick = () => readUrl(url.value.trim(), status);
@@ -163,6 +222,21 @@
     };
     label.append(box, ' ' + name); panel.append(label);
   });
+  // Nhận nội dung "Chia sẻ" từ trình duyệt
+  async function takeShared() {
+    const text = (await window.Capacitor?.Plugins?.ShareBox?.take())?.text?.trim();
+    if (!text) return;
+    const link = text.match(/https:\/\/\S+/)?.[0];
+    show(link ? 'web' : 'tts');
+    const status = el('p'); pane.append(status);
+    if (link) readUrl(link, status); else send(text, status, ++request);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) takeShared(); });
+  setTimeout(takeShared, 1500);
+  const lc = el('label'), lcBox = el('input');
+  lcBox.type = 'checkbox'; lcBox.checked = localStorage.getItem('longChunks') === '1';
+  lcBox.onchange = () => { try { localStorage.setItem('longChunks', lcBox.checked ? '1' : '0'); } catch {} };
+  lc.append(lcBox, ' Đoạn đọc dài (nếu bộ đọc hay ngắt quãng)'); panel.append(lc);
   const last = load('tab', 'tts');
   show(TABS.some(t => t[0] === last) && !hidden.includes(last) ? last : 'tts');
 })();

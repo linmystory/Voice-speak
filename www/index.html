@@ -467,7 +467,8 @@
   const settingsPanel = document.getElementById('settingsPanel');
 
   const MAX_CHARS = 25000;
-  const CHUNK_MAX_LEN = 180;       // độ dài tối đa mỗi đoạn gửi cho TTS (an toàn cho engine Android)
+  // 180 = mặc định. Bật "Đoạn dài" trong cài đặt: ít lần gọi bộ đọc hơn (hợp bộ đọc online hay ngắt quãng).
+  const chunkMaxLen = () => { try { return localStorage.getItem('longChunks') === '1' ? 340 : 180; } catch { return 180; } };
   const KEEPALIVE_MS = 4000;       // chu kỳ "đánh thức" chống bug Android tự treo sau ~15s
 
   let voicesByEngine = {};   // { engineKey: [voice, voice, ...] }
@@ -615,7 +616,7 @@
   // ---------- Tách văn bản dài thành các đoạn nhỏ để đọc nối tiếp (queue) ----------
   // Nhiều engine TTS trên Android sẽ cắt/bỏ qua văn bản nếu 1 utterance quá dài.
   // Ta tách theo câu (dấu . ! ? … và xuống dòng), rồi gộp các câu ngắn lại
-  // cho tới khi gần chạm CHUNK_MAX_LEN, để giọng đọc không bị ngắt quá vụn.
+  // cho tới khi gần chạm chunkMaxLen(), để giọng đọc không bị ngắt quá vụn.
   function splitIntoChunks(text) {
     const normalized = text.replace(/\r\n/g, '\n').trim();
     if (!normalized) return [];
@@ -650,13 +651,14 @@
     let buffer = '';
 
     rawSentences.forEach(sentence => {
-      // Nếu bản thân 1 câu đã quá dài, cắt cứng theo CHUNK_MAX_LEN tại khoảng trắng gần nhất
-      if (sentence.length > CHUNK_MAX_LEN) {
+      // Nếu bản thân 1 câu đã quá dài, cắt cứng theo chunkMaxLen() tại khoảng trắng gần nhất
+      if (sentence.length > chunkMaxLen()) {
         if (buffer) { chunks.push(buffer); buffer = ''; }
         let remaining = sentence;
-        while (remaining.length > CHUNK_MAX_LEN) {
-          let cut = remaining.lastIndexOf(' ', CHUNK_MAX_LEN);
-          if (cut <= 0) cut = CHUNK_MAX_LEN;
+        while (remaining.length > chunkMaxLen()) {
+          let cut = remaining.lastIndexOf(' ', chunkMaxLen());
+          if (cut <= 0) cut = chunkMaxLen();
+          if (cut > 0 && /[\uD800-\uDBFF]/.test(remaining[cut - 1])) cut--; // không cắt đôi emoji
           chunks.push(remaining.slice(0, cut).trim());
           remaining = remaining.slice(cut).trim();
         }
@@ -664,7 +666,7 @@
         return;
       }
 
-      if ((buffer + ' ' + sentence).trim().length > CHUNK_MAX_LEN) {
+      if ((buffer + ' ' + sentence).trim().length > chunkMaxLen()) {
         if (buffer) chunks.push(buffer);
         buffer = sentence;
       } else {
@@ -820,7 +822,7 @@
       return;
     }
     const shown = Math.min(queueIndex + 1, speechQueue.length);
-    statusText.textContent = (isSpeaking ? 'Đang đọc đoạn ' : 'Sẵn sàng đọc đoạn ') + shown + ' / ' + speechQueue.length;
+    statusText.textContent = (isSpeaking ? 'Đang đọc · ' : 'Đã dừng · ') + Math.round(100 * (shown - 1) / speechQueue.length) + '%';
   }
 
   function stopKeepAlive() {

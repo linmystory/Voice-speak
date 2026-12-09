@@ -485,3 +485,14 @@ trên một máy/engine cụ thể:
 - "Văn bản quá dài khiến thiết bị hết bộ nhớ khi xử lý": rút ngắn hoặc chia nhỏ văn bản.
 - "Lỗi khi ghi file âm thanh: Không mở được file đích trong thư viện âm thanh.": máy từ chối ghi vào
   thư mục Music — kiểm tra dung lượng trống của máy.
+
+
+## Tính năng thêm từ v2.9 (4 tab, đọc báo, PDF/ePub, chia sẻ)
+
+- **4 tab dưới cùng:** Đọc báo · PDF/ePub · Giọng nói · Trang web. Nút ⚙️ ở trên cùng để ẩn/hiện tab.
+- **Đọc báo / Trang web:** tải bằng CapacitorHttp (https), lọc nội dung bằng Readability (www/Readability.js, Apache-2.0).
+- **PDF/ePub:** www/docs.js + pdf.js (cần Android System WebView 125 trở lên). PDF dùng font VNI được tự chuyển sang Unicode. Chưa hỗ trợ PDF scan (OCR) và ePub có DRM.
+- **Chia sẻ:** từ trình duyệt chọn Chia sẻ → app. Link https thì đọc bài; chữ thường thì đọc luôn.
+- **Danh sách báo tự cập nhật:** sửa `www/papers.json` (repo phải Public). Workflow `kiem-tra-bao.yml` chạy mỗi sáng, tự sửa link RSS hỏng và ghi kết quả vào `trang-thai/` (được bảo vệ bởi `.giu-lai`). Còn nguồn hỏng thì lần chạy báo đỏ.
+- **Bộ đọc hay ngắt quãng:** ⚙️ → bật "Đoạn đọc dài".
+- Test thêm: `node tests/tabs.test.js`, `node tests/docs.test.js [file.pdf]`.

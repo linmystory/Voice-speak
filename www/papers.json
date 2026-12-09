@@ -1,0 +1,125 @@
+{
+ "papers": [
+  [
+   "VnExpress",
+   {
+    "0": "https://vnexpress.net/rss/tin-moi-nhat.rss",
+    "1": "https://vnexpress.net/rss/thoi-su.rss",
+    "2": "https://vnexpress.net/rss/the-gioi.rss",
+    "3": "https://vnexpress.net/rss/kinh-doanh.rss",
+    "4": "https://vnexpress.net/rss/phap-luat.rss",
+    "5": "https://vnexpress.net/rss/giao-duc.rss",
+    "6": "https://vnexpress.net/rss/suc-khoe.rss",
+    "7": "https://vnexpress.net/rss/gia-dinh.rss",
+    "8": "https://vnexpress.net/rss/the-thao.rss",
+    "9": "https://vnexpress.net/rss/giai-tri.rss",
+    "10": "https://vnexpress.net/rss/khoa-hoc-cong-nghe.rss",
+    "11": "https://vnexpress.net/rss/oto-xe-may.rss"
+   }
+  ],
+  [
+   "Tuổi Trẻ",
+   {
+    "0": "https://tuoitre.vn/home.rss",
+    "1": "https://tuoitre.vn/thoi-su.rss",
+    "2": "https://tuoitre.vn/the-gioi.rss",
+    "3": "https://tuoitre.vn/kinh-doanh.rss",
+    "4": "https://tuoitre.vn/phap-luat.rss",
+    "5": "https://tuoitre.vn/giao-duc.rss",
+    "6": "https://tuoitre.vn/suc-khoe.rss",
+    "7": "https://tuoitre.vn/nhip-song-tre.rss",
+    "8": "https://tuoitre.vn/the-thao.rss",
+    "9": "https://tuoitre.vn/giai-tri.rss",
+    "10": "https://tuoitre.vn/nhip-song-so.rss",
+    "11": "https://tuoitre.vn/xe.rss"
+   }
+  ],
+  [
+   "Thanh Niên",
+   {
+    "0": "https://thanhnien.vn/rss/home.rss",
+    "1": "https://thanhnien.vn/rss/thoi-su.rss",
+    "2": "https://thanhnien.vn/rss/the-gioi.rss",
+    "3": "https://thanhnien.vn/rss/kinh-te.rss",
+    "4": "https://thanhnien.vn/rss/thoi-su/phap-luat.rss",
+    "5": "https://thanhnien.vn/rss/giao-duc.rss",
+    "6": "https://thanhnien.vn/rss/suc-khoe.rss",
+    "7": "https://thanhnien.vn/rss/doi-song.rss",
+    "8": "https://thanhnien.vn/rss/the-thao.rss",
+    "9": "https://thanhnien.vn/rss/giai-tri.rss",
+    "10": "https://thanhnien.vn/rss/cong-nghe.rss",
+    "11": "https://thanhnien.vn/rss/xe.rss"
+   }
+  ],
+  [
+   "Dân Trí",
+   {
+    "0": "https://dantri.com.vn/rss/home.rss",
+    "1": "https://dantri.com.vn/rss/xa-hoi.rss",
+    "2": "https://dantri.com.vn/rss/the-gioi.rss",
+    "3": "https://dantri.com.vn/rss/kinh-doanh.rss",
+    "4": "https://dantri.com.vn/rss/phap-luat.rss",
+    "5": "https://dantri.com.vn/rss/giao-duc.rss",
+    "6": "https://dantri.com.vn/rss/suc-khoe.rss",
+    "7": "https://dantri.com.vn/rss/doi-song.rss",
+    "8": "https://dantri.com.vn/rss/the-thao.rss",
+    "9": "https://dantri.com.vn/rss/giai-tri.rss",
+    "10": "https://dantri.com.vn/rss/cong-nghe.rss",
+    "11": "https://dantri.com.vn/rss/o-to-xe-may.rss"
+   }
+  ],
+  [
+   "VietNamNet",
+   {
+    "0": "https://vietnamnet.vn/rss/home.rss",
+    "1": "https://vietnamnet.vn/rss/thoi-su.rss",
+    "2": "https://vietnamnet.vn/rss/the-gioi.rss",
+    "3": "https://vietnamnet.vn/rss/kinh-doanh.rss",
+    "4": "https://vietnamnet.vn/rss/phap-luat.rss",
+    "5": "https://vietnamnet.vn/rss/giao-duc.rss",
+    "6": "https://vietnamnet.vn/rss/suc-khoe.rss",
+    "7": "https://vietnamnet.vn/rss/doi-song.rss",
+    "8": "https://vietnamnet.vn/rss/the-thao.rss",
+    "9": "https://vietnamnet.vn/rss/giai-tri.rss",
+    "10": "https://vietnamnet.vn/rss/cong-nghe.rss",
+    "11": "https://vietnamnet.vn/rss/oto-xe-may.rss"
+   }
+  ],
+  [
+   "VOV",
+   {
+    "0": "https://vov.vn/rss/home.rss",
+    "1": "https://vov.vn/rss/xa-hoi.rss",
+    "2": "https://vov.vn/rss/the-gioi.rss",
+    "3": "https://vov.vn/rss/kinh-te.rss",
+    "4": "https://vov.vn/rss/phap-luat.rss"
+   }
+  ],
+  [
+   "GenK (công nghệ)",
+   {
+    "0": "https://genk.vn/rss/home.rss",
+    "10": "https://genk.vn/rss/cong-nghe.rss",
+    "11": "https://genk.vn/rss/xe.rss"
+   }
+  ],
+  [
+   "VnEconomy",
+   {
+    "3": "https://vneconomy.vn/tai-chinh.rss"
+   }
+  ],
+  [
+   "CafeF",
+   {
+    "3": "https://cafef.vn/tai-chinh-ngan-hang.rss"
+   }
+  ],
+  [
+   "VietnamBiz",
+   {
+    "3": "https://vietnambiz.vn/tai-chinh.rss"
+   }
+  ]
+ ]
+}

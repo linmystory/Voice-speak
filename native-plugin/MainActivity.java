@@ -1,6 +1,12 @@
 package com.docdoc.app;
 
+import android.content.Intent;
 import android.os.Bundle;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
 import android.util.Log;
 import com.getcapacitor.BridgeActivity;
 
@@ -21,6 +27,32 @@ public class MainActivity extends BridgeActivity {
 
     private static final String TAG = "MainActivity";
 
+    private static volatile String shared = "";
+
+    @CapacitorPlugin(name = "ShareBox")
+    public static class ShareBox extends Plugin {
+        @PluginMethod
+        public void take(PluginCall call) {
+            JSObject result = new JSObject();
+            result.put("text", shared);
+            shared = "";
+            call.resolve(result);
+        }
+    }
+
+    private void capture(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (text != null) shared = text.subSequence(0, Math.min(text.length(), 25000)).toString();
+        intent.removeExtra(Intent.EXTRA_TEXT);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        capture(intent);
+        super.onNewIntent(intent);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         try {
@@ -29,6 +61,8 @@ public class MainActivity extends BridgeActivity {
             Log.e(TAG, "Không thể đăng ký TtsFileSaverPlugin, ứng dụng sẽ chạy" +
                     " ở chế độ giới hạn (chỉ đọc bằng Web Speech API): " + t.getMessage(), t);
         }
+        registerPlugin(ShareBox.class);
+        if (savedInstanceState == null) capture(getIntent());
         super.onCreate(savedInstanceState);
     }
 }

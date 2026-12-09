@@ -14,6 +14,7 @@ Cách dùng (từ thư mục gốc dự án, sau `npx cap add android`):
 
 import argparse
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -132,6 +133,17 @@ def patch_manifest(android: Path, app_id: str) -> None:
         # chèn trước thụt lề của </application> để giữ đẹp file
         line_start = text.rfind("\n", 0, pos) + 1
         text = text[:line_start] + service + text[line_start:]
+        changed = True
+
+    if "android.intent.action.SEND" not in text:
+        if "</activity>" not in text:
+            raise PatchError("AndroidManifest.xml: không tìm thấy </activity>.")
+        share = ('    <intent-filter>\n'
+                 '                <action android:name="android.intent.action.SEND" />\n'
+                 '                <category android:name="android.intent.category.DEFAULT" />\n'
+                 '                <data android:mimeType="text/plain" />\n'
+                 '            </intent-filter>\n        ')
+        text = text.replace("</activity>", share + "</activity>", 1)
         changed = True
 
     if changed:
@@ -332,6 +344,12 @@ def main() -> int:
         patch_app_gradle(android, args.kotlin_version, args.version_code, args.version_name)
         patch_styles(android)
         copy_sources(root, android, root / args.sources, app_id)
+        # Địa chỉ danh sách báo của chính repo này (cap sync sẽ chép vào APK)
+        repo = os.environ.get("GITHUB_REPOSITORY")
+        if repo:
+            branch = os.environ.get("GITHUB_REF_NAME", "main")
+            write(root / "www" / "papers-url.txt",
+                  f"https://raw.githubusercontent.com/{repo}/{branch}/trang-thai/papers.json")
     except (PatchError, KeyError, json.JSONDecodeError) as e:
         print(f"::error::Vá project Android thất bại: {e}")
         return 1
