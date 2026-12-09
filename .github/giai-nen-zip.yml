@@ -1,0 +1,154 @@
+name: Giải nén file .zip
+
+# Tải file .zip dự án lên THƯ MỤC GỐC của repo (Add file > Upload files > chọn "Commit directly to the
+# main branch"): workflow này tự giải nén, xoá .zip, đồng bộ (xoá file dư), commit lại rồi chạy
+# "Build Android APK". Chạy tay: tab Actions > "Giải nén file .zip" > Run workflow (có các tuỳ chọn bên dưới).
+#
+# File này cố ý NGẮN để dán được trên điện thoại. Toàn bộ logic và hướng dẫn chi tiết (các lớp an toàn khi
+# xoá file dư, .giu-lai, them-, giu-, REPO_PAT...) nằm trong scripts/giai_nen_zip.py và được cập nhật cùng
+# các file .zip. Lần đầu, nếu repo chưa có script đó, workflow tự lấy nó từ file .zip (.zip phải chứa
+# scripts/giai_nen_zip.py).
+
+on:
+  push:
+    # Chỉ khi có file .zip ở THƯ MỤC GỐC được thêm/sửa (dấu * không khớp dấu /).
+    paths:
+      - '*.zip'
+      - '*.ZIP'
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: 'Đường dẫn file .zip trong repo (để trống = mọi file .zip ở thư mục gốc)'
+        required: false
+        default: ''
+      strip_top_folder:
+        description: 'Bỏ thư mục bọc ngoài cùng của .zip (auto = tự nhận biết)'
+        type: choice
+        options:
+          - auto
+          - 'yes'
+          - 'no'
+        default: auto
+      delete_zip:
+        description: 'Xoá file .zip vừa giải nén khỏi repo'
+        type: boolean
+        default: true
+      delete_old_zips:
+        description: 'Xoá cả các file .zip cũ còn sót ở thư mục gốc (trừ file tên bắt đầu bằng giu-)'
+        type: boolean
+        default: true
+      sync_mode:
+        description: 'File dư trong repo (không có trong .zip): xoa = xoá | xem-truoc = chỉ liệt kê, chưa xoá | khong = không đụng tới'
+        type: choice
+        options:
+          - xoa
+          - xem-truoc
+          - khong
+        default: xoa
+      force_delete:
+        description: 'Cho phép xoá hàng loạt, bỏ qua giới hạn an toàn (chỉ có tác dụng khi sync_mode = xoa)'
+        type: boolean
+        default: false
+
+# Quyền tối thiểu: ghi nội dung (commit) và chạy workflow khác (gọi build).
+permissions:
+  contents: write
+  actions: write
+
+# Xếp hàng, không chạy song song (tránh hai lần commit đè nhau).
+concurrency:
+  group: giai-nen-zip-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Lấy mã nguồn từ repository
+        uses: actions/checkout@v7
+        with:
+          # Có REPO_PAT thì dùng nó (được phép cập nhật cả .github/workflows và push sẽ tự kích hoạt
+          # build); không thì dùng token mặc định của workflow.
+          token: ${{ secrets.REPO_PAT || github.token }}
+
+      - name: Giải nén các file .zip vào thư mục gốc của repo
+        id: unzip
+        env:
+          REPO_PAT: ${{ secrets.REPO_PAT }}
+          INPUT_ZIP_PATH: ${{ inputs.zip_path }}
+          INPUT_STRIP: ${{ inputs.strip_top_folder }}
+          INPUT_DELETE_ZIP: ${{ inputs.delete_zip }}
+          INPUT_DELETE_OLD: ${{ inputs.delete_old_zips }}
+          INPUT_SYNC: ${{ inputs.sync_mode }}
+          INPUT_FORCE_DELETE: ${{ inputs.force_delete }}
+        run: |
+          python3 - <<'PY'
+          import glob, os, sys, zipfile
+          if os.path.isfile("scripts/giai_nen_zip.py"):
+              sys.exit(0)
+          print("Repo chưa có scripts/giai_nen_zip.py -> thử lấy từ các file .zip.")
+          for z in sorted(glob.glob("*.zip") + glob.glob("*.ZIP")):
+              try:
+                  with zipfile.ZipFile(z) as zf:
+                      for n in zf.namelist():
+                          parts = n.replace("\\", "/").split("/")
+                          if parts[-2:] == ["scripts", "giai_nen_zip.py"] and ".." not in parts:
+                              os.makedirs("scripts", exist_ok=True)
+                              with open("scripts/giai_nen_zip.py", "wb") as f:
+                                  f.write(zf.read(n))
+                              print("Đã lấy scripts/giai_nen_zip.py từ " + z)
+                              sys.exit(0)
+              except zipfile.BadZipFile:
+                  pass
+          print("::error::Repo chưa có scripts/giai_nen_zip.py và các file .zip cũng không chứa nó. "
+                "Hãy tải lên bản .zip dự án mới nhất (trong đó có thư mục scripts/ với file giai_nen_zip.py).")
+          sys.exit(1)
+          PY
+          python3 scripts/giai_nen_zip.py
+
+      - name: Commit và đẩy các file đã giải nén lên repo
+        id: commit
+        if: steps.unzip.outputs.found == 'true'
+        env:
+          ZIP_LIST: ${{ steps.unzip.outputs.zips }}
+          DELETED_COUNT: ${{ steps.unzip.outputs.deleted }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "Không có thay đổi nào để commit (nội dung .zip đã có sẵn trong repo)."
+            exit 0
+          fi
+          MSG="Giải nén ${ZIP_LIST} (tự động)"
+          if [ "${DELETED_COUNT:-0}" != "0" ]; then
+            MSG="${MSG}; xoá ${DELETED_COUNT} file dư"
+          fi
+          git commit -q -m "$MSG"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Đẩy lên thất bại (lần ${attempt}/3), đồng bộ lại với nhánh rồi thử lại..."
+            git pull --rebase origin "${GITHUB_REF_NAME}" || break
+          done
+          echo "::error::Không đẩy được commit lên nhánh ${GITHUB_REF_NAME}. Nếu nhánh được bảo vệ (branch protection) thì cần cho phép github-actions[bot] đẩy trực tiếp."
+          exit 1
+
+      # Commit do GITHUB_TOKEN đẩy lên KHÔNG tự kích hoạt workflow khác (GitHub chặn để tránh vòng lặp),
+      # nên phải gọi build bằng tay. Nếu dùng REPO_PAT thì lần push ở trên đã tự kích hoạt build rồi.
+      # Chỉ gọi khi mọi file workflow đã được cập nhật (nếu không, build sẽ chạy bằng workflow cũ).
+      - name: Chạy "Build Android APK"
+        if: steps.commit.outputs.pushed == 'true' && steps.unzip.outputs.have_pat != 'true' && steps.unzip.outputs.skipped_workflows == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f .github/workflows/build.yml ]; then
+            gh workflow run build.yml --ref "${GITHUB_REF_NAME}"
+            echo "Đã gửi lệnh chạy build.yml trên nhánh ${GITHUB_REF_NAME}. Xem tiến trình ở tab Actions."
+          else
+            echo "Repo chưa có .github/workflows/build.yml nên không có build để chạy."
+          fi
