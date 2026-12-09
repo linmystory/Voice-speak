@@ -217,6 +217,10 @@ class TtsFileSaverPlugin : Plugin() {
     // tại đang phát (xem vòng đọc trong speak()). false = quay về cách cũ.
     private val SPEAK_PREFETCH_NEXT = true
 
+    // Số đoạn xếp sẵn phía trước đoạn đang đọc. Nhiều hơn 1 giúp bộ đọc chậm hoặc dùng mạng
+    // (tạo giọng mất thời gian không đều) vẫn còn âm thanh dự trữ, đỡ ngắt quãng giữa các đoạn.
+    private val SPEAK_PREFETCH_DEPTH = 4
+
     // WakeLock tự hết hạn sau WAKE_LOCK_TIMEOUT_MS; vòng đọc gia hạn mỗi WAKE_LOCK_REFRESH_MS
     // để bài đọc dài hơn 10 phút (khóa màn hình) không bị Doze làm treo giữa chừng.
     private val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
@@ -1124,9 +1128,16 @@ class TtsFileSaverPlugin : Plugin() {
                         if (speakCancelled) break@loop
                         queued[pos] = submitItem(pos)
                     }
-                    if (SPEAK_PREFETCH_NEXT && queued[pos] != null && pos + 1 < items.size && queued[pos + 1] == null) {
-                        if (speakCancelled) break@loop
-                        queued[pos + 1] = submitItem(pos + 1)
+                    if (SPEAK_PREFETCH_NEXT && queued[pos] != null) {
+                        var ahead = pos + 1
+                        while (ahead < items.size && ahead <= pos + SPEAK_PREFETCH_DEPTH) {
+                            if (queued[ahead] == null) {
+                                if (speakCancelled) break@loop
+                                queued[ahead] = submitItem(ahead)
+                                if (queued[ahead] == null) break // engine từ chối: không xếp tiếp để giữ đúng thứ tự
+                            }
+                            ahead++
+                        }
                     }
 
                     val slot = queued[pos]

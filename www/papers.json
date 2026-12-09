@@ -71,7 +71,7 @@
   [
    "VietNamNet",
    {
-    "0": "https://vietnamnet.vn/rss/home.rss",
+    "0": "https://vietnamnet.vn/home.rss",
     "1": "https://vietnamnet.vn/rss/thoi-su.rss",
     "2": "https://vietnamnet.vn/rss/the-gioi.rss",
     "3": "https://vietnamnet.vn/rss/kinh-doanh.rss",
@@ -83,16 +83,6 @@
     "9": "https://vietnamnet.vn/rss/giai-tri.rss",
     "10": "https://vietnamnet.vn/rss/cong-nghe.rss",
     "11": "https://vietnamnet.vn/rss/oto-xe-may.rss"
-   }
-  ],
-  [
-   "VOV",
-   {
-    "0": "https://vov.vn/rss/home.rss",
-    "1": "https://vov.vn/rss/xa-hoi.rss",
-    "2": "https://vov.vn/rss/the-gioi.rss",
-    "3": "https://vov.vn/rss/kinh-te.rss",
-    "4": "https://vov.vn/rss/phap-luat.rss"
    }
   ],
   [

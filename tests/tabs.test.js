@@ -10,7 +10,7 @@ const d = w.document, tick = () => new Promise(r => setTimeout(r, 100));
   assert.deepStrictEqual([...d.querySelectorAll('.tabs button')].map(b => b.dataset.id), ['news', 'file', 'tts', 'web']);
   let plays = 0; d.getElementById('btnSpeak').addEventListener('click', () => plays++);
   d.querySelector('[data-id=news]').click(); await tick();
-  assert.strictEqual(d.querySelectorAll('.item').length, 7);
+  assert.strictEqual(d.querySelectorAll('.item').length, 6);
   assert(d.querySelector('.item').textContent.includes('Tin A & B'));
   assert(d.querySelector('.item small').textContent.includes('2026'));
   d.querySelector('.item').click(); await tick();

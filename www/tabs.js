@@ -17,8 +17,7 @@
     ['Thanh Niên', slugs('home thoi-su the-gioi kinh-te thoi-su/phap-luat giao-duc suc-khoe doi-song the-thao giai-tri cong-nghe xe', x => `https://thanhnien.vn/rss/${x}.rss`)],
     ['Dân Trí', slugs('home xa-hoi the-gioi kinh-doanh phap-luat giao-duc suc-khoe doi-song the-thao giai-tri cong-nghe o-to-xe-may', x => `https://dantri.com.vn/rss/${x}.rss`)],
     // số = vị trí trong CATS; báo chỉ hiện ở danh mục có link
-    ['VietNamNet', slugs('home thoi-su the-gioi kinh-doanh phap-luat giao-duc suc-khoe doi-song the-thao giai-tri cong-nghe oto-xe-may', x => `https://vietnamnet.vn/rss/${x}.rss`)],
-    ['VOV', slugs('home xa-hoi the-gioi kinh-te phap-luat', x => `https://vov.vn/rss/${x}.rss`)],
+    ['VietNamNet', slugs('home thoi-su the-gioi kinh-doanh phap-luat giao-duc suc-khoe doi-song the-thao giai-tri cong-nghe oto-xe-may', x => x === 'home' ? 'https://vietnamnet.vn/home.rss' : `https://vietnamnet.vn/rss/${x}.rss`)],
     ['GenK (công nghệ)', { 0: 'https://genk.vn/rss/home.rss', 10: 'https://genk.vn/rss/cong-nghe.rss', 11: 'https://genk.vn/rss/xe.rss' }],
     ['VnEconomy', { 3: 'https://vneconomy.vn/tai-chinh.rss' }],
     ['CafeF', { 3: 'https://cafef.vn/tai-chinh-ngan-hang.rss' }],
@@ -172,7 +171,7 @@
       const items = [...text.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map(m => ({
         name, title: plain(tag(m[0], 'title')), link: plain(tag(m[0], 'link')),
         time: Date.parse(tag(m[0], 'pubDate').replace(/(\+07|GMT\+7)$/, '+0700')) || 0 })).filter(a => a.title && a.link);
-      if (!items.length) throw new Error('rỗng');
+      if (!items.length) throw new Error('không có bài; nội dung đầu: ' + text.slice(0, 50).replace(/\s+/g, ' '));
       return items;
     }));
     if (mine !== listing) return;
