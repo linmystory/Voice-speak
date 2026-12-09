@@ -132,7 +132,7 @@ class TtsFileSaverPlugin : Plugin() {
     // Độ dài an toàn mỗi đoạn văn bản gửi cho TTS (ký tự). Android TTS có giới
     // hạn thực tế do TextToSpeech.getMaxSpeechInputLength() cung cấp, nhưng ta
     // dùng một ngưỡng an toàn nhỏ hơn để tránh lỗi trên các máy/engine khác nhau.
-    private val SAFE_CHUNK_LEN = 350
+    private val SAFE_CHUNK_LEN = 800
 
     // ------------------------------------------------------------------
     // XUNG ĐỘT VỚI TALKBACK / ỨNG DỤNG KHÁC DÙNG CHUNG BỘ ĐỌC (TTS ENGINE)

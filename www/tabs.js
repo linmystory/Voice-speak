@@ -26,14 +26,22 @@
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-  document.head.append(el('style', `.app{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
-.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:Canvas;color:CanvasText;border-top:1px solid #8886;z-index:20;padding-bottom:env(safe-area-inset-bottom,0px)}
+  document.head.append(el('style', `.app{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg-card);color:var(--text-main);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom,0px)}.tabs{display:flex}.transport{display:flex;justify-content:center;align-items:center;gap:28px;padding:6px 0}.transport button{width:48px;height:48px;border-radius:50%;border:1px solid var(--border);background:var(--bg-input);color:var(--text-main);font-size:20px}.transport button:nth-child(2){width:60px;height:60px;font-size:24px;border:0;color:#04111a;background:linear-gradient(135deg,var(--accent),var(--accent-dim))}.transport button:disabled{opacity:.4}
 .tabs button{flex:1;border:0;background:none;color:inherit;font-size:12px;padding:8px 2px;opacity:.6}.tabs button.on{opacity:1;font-weight:700}
 .pane{padding:8px}.pane select,.pane input,.pane>button{width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px}
 .item{display:block;width:100%;text-align:left;padding:12px;margin-bottom:6px;border:1px solid #8886;border-radius:10px;background:none;color:inherit;font-size:15px}
-.item small{display:block;opacity:.7}.item.read{opacity:.5}.item.now{border:2px solid}.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:Canvas;color:CanvasText;padding-top:4px}.row{display:flex;gap:6px;margin-bottom:6px}.row>*{flex:1;margin:0!important;padding:10px}`));
+.item small{display:block;opacity:.7}.item.read{opacity:.5}.item.now{border:2px solid}.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:var(--bg-main);color:var(--text-main);padding:4px 0 2px}.bar>button{width:100%;box-sizing:border-box;margin:0 0 6px;padding:10px}.bar button,.pane>button{background:var(--bg-card);color:var(--text-main);border:1px solid var(--border);border-radius:12px;font-size:15px}.bar input,.pane input[type=file]{color:var(--text-main)}.row{display:flex;gap:6px;margin-bottom:6px}.row>*{flex:1;margin:0!important;padding:10px}`));
   const pane = el('div', '', 'pane'), nav = el('nav', '', 'tabs');
-  app.append(pane); document.body.append(nav);
+  app.append(pane);
+  const playerCard = play.closest('.card'), dock = el('div', '', 'dock'), transport = el('div', '', 'transport');
+  const [prevB, midB, nextB] = ['⏮', '▶', '⏭'].map(x => el('button', x));
+  prevB.setAttribute('aria-label', 'Trước'); midB.setAttribute('aria-label', 'Phát hoặc dừng'); nextB.setAttribute('aria-label', 'Tiếp');
+  let stepFn = null; // chuyển bài/chương của tab đang mở
+  prevB.onclick = () => stepFn?.(-1); nextB.onclick = () => stepFn?.(1); midB.onclick = () => play.click();
+  const syncPlay = () => { midB.textContent = play.classList.contains('speaking') ? '⏹' : '▶'; midB.disabled = play.disabled; };
+  new MutationObserver(syncPlay).observe(play, { attributes: true, attributeFilter: ['class', 'disabled'] }); syncPlay();
+  transport.append(prevB, midB, nextB); dock.append(transport, nav); document.body.append(dock);
 
   async function get(url) {
     if (!/^https:\/\//i.test(url)) throw new Error('Chỉ hỗ trợ địa chỉ https://');
@@ -144,7 +152,7 @@
         books[type] = { name: f.name, parts, at: load('pos:' + f.name, -1) }; render();
       } catch (e) { if (mine === opening) status.textContent = 'Không mở được: ' + e.message; }
     };
-    bar.append(kind, stepper('Chương', d => open((books[kind.value]?.at ?? -1) + d)));
+    bar.append(kind); stepFn = d => open((books[kind.value]?.at ?? -1) + d);
     pane.append(bar, pick, status, list); render();
   }
 
@@ -155,18 +163,21 @@
     const sources = PAPERS.filter((p, i) => paper < 0 || i === paper).map(p => [p[0], p[1][cat]]).filter(s => s[1]);
     if (!sources.length) { status.textContent = 'Báo này không có danh mục đã chọn.'; return; }
     const results = await Promise.allSettled(sources.map(async ([name, url]) => {
-      const xml = new DOMParser().parseFromString(await get(url), 'text/xml');
-      const items = [...xml.querySelectorAll('item')].map(i => {
-        const val = t => i.querySelector(t)?.textContent.trim() || '';
-        const plain = s => new DOMParser().parseFromString(s, 'text/html').body.textContent;
-        return { name, title: plain(val('title')), link: val('link'), time: Date.parse(val('pubDate').replace(/(\+07|GMT\+7)$/, '+0700')) || 0 };
-      }).filter(a => a.title && a.link);
+      const text = await get(url);
+      const plain = s => new DOMParser().parseFromString(s, 'text/html').body.textContent.trim();
+      const tag = (block, name) => {
+        const m = block.match(new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + name + '>', 'i'));
+        return m ? m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1').trim() : '';
+      };
+      const items = [...text.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)].map(m => ({
+        name, title: plain(tag(m[0], 'title')), link: plain(tag(m[0], 'link')),
+        time: Date.parse(tag(m[0], 'pubDate').replace(/(\+07|GMT\+7)$/, '+0700')) || 0 })).filter(a => a.title && a.link);
       if (!items.length) throw new Error('rỗng');
       return items;
     }));
     if (mine !== listing) return;
-    const failed = sources.filter((s, i) => results[i].status === 'rejected').map(s => s[0]);
-    status.textContent = failed.length ? 'Không tải được: ' + failed.join(', ') : '';
+    const failed = sources.map((s, i) => results[i].status === 'rejected' ? s[0] + ' (' + (results[i].reason?.message || 'lỗi') + ')' : '').filter(Boolean);
+    status.textContent = failed.length ? 'Không tải được: ' + failed.join('; ') : '';
     const read = load('readLinks', []);
     news.items = results.flatMap(r => r.value || []).sort((a, b) => b.time - a.time).slice(0, 150);
     news.items.forEach((a, i) => {
@@ -178,8 +189,10 @@
   }
 
   function show(id) {
-    request++; listing++;
+    request++; listing++; stepFn = null;
     textCard.hidden = id !== 'tts';
+    const lists = id === 'news' || id === 'file';
+    playerCard.hidden = lists; transport.hidden = !lists;
     pane.replaceChildren();
     [...nav.children].forEach(b => b.classList.toggle('on', b.dataset.id === id));
     save('tab', id);
@@ -198,7 +211,7 @@
       paper.onchange = select.onchange = () => showNews(+select.value, +paper.value, list, status, news);
       const reload = el('button', '🔄 Làm mới');
       reload.onclick = async () => { if (await refreshPapers()) fill(); select.onchange(); };
-      row.append(paper, select); bar.append(row, stepper('Bài', d => news.open(news.at + d)), reload);
+      row.append(paper, select); bar.append(row, reload); stepFn = d => news.open(news.at + d);
       pane.append(bar, status, list); select.onchange();
       refreshPapers().then(changed => { if (changed && paper.isConnected) { fill(); select.onchange(); } });
     } else if (id === 'web') {
@@ -236,7 +249,7 @@
   const lc = el('label'), lcBox = el('input');
   lcBox.type = 'checkbox'; lcBox.checked = localStorage.getItem('longChunks') === '1';
   lcBox.onchange = () => { try { localStorage.setItem('longChunks', lcBox.checked ? '1' : '0'); } catch {} };
-  lc.append(lcBox, ' Đoạn đọc dài (nếu bộ đọc hay ngắt quãng)'); panel.append(lc);
+  lc.append(lcBox, ' Đoạn đọc dài (nếu bộ đọc hay ngắt quãng; khi tua sẽ lùi nhiều chữ hơn)'); panel.append(lc);
   const last = load('tab', 'tts');
   show(TABS.some(t => t[0] === last) && !hidden.includes(last) ? last : 'tts');
 })();

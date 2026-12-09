@@ -21,7 +21,7 @@
   "devDependencies": {
     "@capacitor/cli": "8.6.3",
     "jsdom": "31.0.1",
-    "jszip": "3.10.2",
+    "jszip": "3.10.1",
     "pdfjs-dist": "6.5.438"
   }
 }

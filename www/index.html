@@ -414,7 +414,7 @@
     </div>
   </div>
 
-  <footer>Ứng dụng chạy hoàn toàn ngoại tuyến trên thiết bị của bạn</footer>
+  <footer>Đọc văn bản và tệp ngay trên máy; đọc báo và trang web cần internet</footer>
 </div>
 
 <!-- role/aria-live: để TalkBack tự đọc thông báo (đặc biệt thông báo lỗi); bản cũ im lặng hoàn toàn. -->
@@ -468,7 +468,7 @@
 
   const MAX_CHARS = 25000;
   // 180 = mặc định. Bật "Đoạn dài" trong cài đặt: ít lần gọi bộ đọc hơn (hợp bộ đọc online hay ngắt quãng).
-  const chunkMaxLen = () => { try { return localStorage.getItem('longChunks') === '1' ? 340 : 180; } catch { return 180; } };
+  const chunkMaxLen = () => { try { return localStorage.getItem('longChunks') === '1' ? 600 : 180; } catch { return 180; } };
   const KEEPALIVE_MS = 4000;       // chu kỳ "đánh thức" chống bug Android tự treo sau ~15s
 
   let voicesByEngine = {};   // { engineKey: [voice, voice, ...] }
@@ -822,7 +822,7 @@
       return;
     }
     const shown = Math.min(queueIndex + 1, speechQueue.length);
-    statusText.textContent = (isSpeaking ? 'Đang đọc · ' : 'Đã dừng · ') + Math.round(100 * (shown - 1) / speechQueue.length) + '%';
+    statusText.textContent = (isSpeaking ? 'Đang đọc' : 'Đã dừng');
   }
 
   function stopKeepAlive() {
