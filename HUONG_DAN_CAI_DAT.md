@@ -255,7 +255,7 @@ phần Summary; (b) kiểm tra file `.github/workflows/giai-nen-zip.yml` trên r
 3. Chờ vài phút cho tới khi job "build" chạy xong (dấu tích xanh).
 4. Mở job đó ra, kéo xuống mục **Artifacts**, tải file `app-debug-apk` về máy
    (đây là file `.apk` nén trong `.zip`, giải nén ra là cài được).
-5. Copy file `.apk` vào điện thoại Android 10 trở lên, mở lên để cài (cần bật
+5. Copy file `.apk` vào điện thoại Android 15 trở lên, mở lên để cài (cần bật
    "Cho phép cài từ nguồn không xác định" trong Cài đặt nếu máy hỏi).
 
 Workflow đã tự động thực hiện toàn bộ các bước sau, bạn **không cần làm gì
@@ -264,7 +264,7 @@ thêm**:
 - **Chạy kiểm thử** (thuật toán âm thanh + giao diện) — test hỏng thì dừng, không build
 - Tạo project Android từ Capacitor (`npx cap add android`)
 - Chạy `scripts/patch_android.py` (kiểm tra từng điểm neo, dừng với thông báo rõ nếu template
-  Capacitor đổi cấu trúc): đặt `minSdkVersion = 29`; thêm `<queries>` TTS_SERVICE (để thấy hết mọi
+  Capacitor đổi cấu trúc): đặt `minSdkVersion = 35`; thêm `<queries>` TTS_SERVICE (để thấy hết mọi
   bộ đọc đã cài, bắt buộc từ Android 11+), quyền `WAKE_LOCK`, quyền dịch vụ nền và khai báo
   `<service>` `TtsKeepAliveService`; bật Kotlin; đặt `versionCode`/`versionName`; đặt màu nền cửa
   sổ; copy toàn bộ file trong `native-plugin/` vào đúng vị trí
@@ -323,7 +323,7 @@ npm ci                       # cài đúng phiên bản đã khóa trong package
 npm test                     # (khuyên dùng) kiểm thử logic âm thanh + giao diện
 npx cap add android
 
-# MỘT lệnh làm toàn bộ việc vá (minSdk 29, <queries> TTS, quyền WAKE_LOCK + dịch vụ nền,
+# MỘT lệnh làm toàn bộ việc vá (minSdk 35, <queries> TTS, quyền WAKE_LOCK + dịch vụ nền,
 # bật Kotlin, versionCode/versionName, màu nền cửa sổ) và copy mọi file trong native-plugin/.
 # Script kiểm tra từng bước: template đổi cấu trúc thì nó dừng và báo rõ thay vì bỏ qua âm thầm.
 # Thiếu bước này app vẫn build được nhưng sẽ dính lại các lỗi đã biết (không thấy hết bộ đọc,
@@ -374,7 +374,7 @@ AudioTrack, MediaStore, dịch vụ nền) không chạy được ngoài Android
   đặt, **không hoạt động** khi mở `www/index.html` trực tiếp bằng trình duyệt
   máy tính/điện thoại — vì nó cần plugin native Kotlin chỉ tồn tại bên trong
   ứng dụng đã đóng gói.
-- Ứng dụng yêu cầu **Android 10 (API 29) trở lên**. Vì `minSdkVersion` đã đặt
+- Ứng dụng yêu cầu **Android 15 (API 35) trở lên**. Vì `minSdkVersion` đã đặt
   là 29, máy chạy Android 9 trở xuống sẽ **không cài được** ứng dụng (thay vì
   cài được rồi lỗi lúc dùng), tránh gây nhầm lẫn cho người dùng.
 - **Thông báo "Đang đọc văn bản":** hiện trong lúc đọc (dịch vụ nền `mediaPlayback`), có nút Dừng. Trên
@@ -496,3 +496,22 @@ trên một máy/engine cụ thể:
 - **Danh sách báo tự cập nhật:** sửa `www/papers.json` (repo phải Public). Workflow `kiem-tra-bao.yml` chạy mỗi sáng, tự sửa link RSS hỏng và ghi kết quả vào `trang-thai/` (được bảo vệ bởi `.giu-lai`). Còn nguồn hỏng thì lần chạy báo đỏ.
 - **Bộ đọc hay ngắt quãng:** ⚙️ → bật "Đoạn đọc dài".
 - Test thêm: `node tests/tabs.test.js`, `node tests/docs.test.js [file.pdf]`.
+
+## Phiên bản công nghệ (kiểm tra và nâng 10/12/2026) — chỉ hỗ trợ Android 15 trở lên
+
+| Thành phần | Trước | Nay | Nguồn kiểm tra |
+|---|---|---|---|
+| Capacitor | 8.6.3 | **9.1.1** | GitHub releases (07/12/2026) |
+| Android Gradle Plugin | 8.13.0 | **9.5.3** (9.6 mới là bản xem trước) | developer.android.com |
+| Gradle | 8.14.3 | **9.9.3** (27/11/2026) | GitHub gradle/gradle |
+| compileSdk / targetSdk | 36 | **37** | template Capacitor 9.1.1 |
+| minSdk | 29 | **35** (Android 15) | do app đặt |
+| Kotlin | plugin 2.4.21 | **2.4.21** ghim qua classpath (AGP 9 tích hợp sẵn Kotlin) | Kotlin 2.5.0 mới ra 02/12, chưa dùng |
+| androidx (activity 1.13.0, appcompat 1.8.0, core 1.19.1, fragment 1.9.1, coordinatorlayout 1.3.0) | — | đã là bản ổn định mới nhất | developer.android.com/jetpack/androidx/versions |
+| pdf.js / actions/checkout | — | 6.5.438 / v7 | GitHub releases |
+
+- `scripts/patch_android.py` chỉ **nâng**, không hạ: template Capacitor dùng AGP 9.4.1 + Gradle 9.8.2, script nâng lên 9.5.3 + 9.9.3 (AGP 9.5 cần Gradle >= 9.6.0).
+- Nếu build lỗi do bộ đôi này, đặt `AGP_VERSION = ""` và `GRADLE_VERSION = ""` ở đầu script để quay về bản của template Capacitor; đặt `KOTLIN_VERSION = ""` để dùng Kotlin mặc định của AGP.
+- Mã Kotlin (`*.kt`) chép vào `app/src/main/kotlin/...`; mã Java ở `app/src/main/java/...`.
+- Bản release bật R8 mặc định. Bản debug trên GitHub không dùng R8.
+- **Chưa build thử**: lần build đầu trên GitHub Actions là phép thử thật. Lỗi thì gửi log bước đỏ.

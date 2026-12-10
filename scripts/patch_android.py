@@ -22,11 +22,22 @@ from pathlib import Path
 
 # Phiên bản Kotlin Gradle Plugin. Đã đối chiếu bảng tương thích chính thức của Kotlin:
 # KGP 2.4.20-2.4.21 hỗ trợ Gradle 7.6.3-9.7.0 và AGP 8.5.2-9.3.1 -> bao trọn template
-# Capacitor 8.x (AGP 8.13.0, Gradle 8.14.3).
+# Capacitor 8.x (AGP 8.13.0, Gradle 8.14.3). Capacitor 9 (AGP 9.4.1) dùng Kotlin tích hợp sẵn của AGP,
+# nên KOTLIN_VERSION chỉ còn dùng cho nhánh AGP 8.
 KOTLIN_VERSION = "2.4.21"
 
-# minSdkVersion: bản này chỉ hỗ trợ Android 10 (API 29) trở lên (xem TtsFileSaverPlugin.kt).
-MIN_SDK = 29
+# Phiên bản công cụ build, kiểm tra ngày 10/12/2026 (nguồn: developer.android.com, GitHub releases):
+#   - AGP 9.5.3: bản ổn định mới nhất (AGP 9.6 vẫn là bản xem trước). Gradle tối thiểu 9.6.0.
+#   - Gradle 9.9.3: bản mới nhất (27/11/2026).
+# Template Capacitor 9.1.1 dùng AGP 9.4.1 + Gradle 9.8.2; script chỉ NÂNG, không bao giờ hạ.
+# Muốn đi đúng bản của template: đặt AGP_VERSION = "" và GRADLE_VERSION = "".
+# Với AGP 9, Kotlin do AGP quản lý (mặc định KGP 2.2.10 ở AGP 9.0-9.5); KOTLIN_VERSION được ghim
+# bằng classpath kotlin-gradle-plugin theo hướng dẫn chính thức. Đặt KOTLIN_VERSION = "" để dùng mặc định của AGP.
+AGP_VERSION = "9.5.3"
+GRADLE_VERSION = "9.9.3"
+
+# minSdkVersion: bản này chỉ hỗ trợ Android 15 (API 35) trở lên.
+MIN_SDK = 35
 
 # Màu nền giao diện (phải khớp --bg-main trong www/index.html). Dùng cho windowBackground để
 # dải dưới thanh trạng thái/thanh điều hướng không bị trắng/xám lệch màu với app.
@@ -194,6 +205,28 @@ def verify_manifest(path: Path, app_id: str) -> None:
 AGP_RE = re.compile(r"""classpath\s*\(?\s*['"]com\.android\.tools\.build:gradle:(\d+)\.(\d+)[\d.]*['"]""")
 
 
+def ver_tuple(v: str) -> tuple:
+    return tuple(int(x) for x in v.split(".")[:2])
+
+
+def patch_wrapper(android: Path) -> None:
+    path = android / "gradle" / "wrapper" / "gradle-wrapper.properties"
+    text = read(path)
+    m = re.search(r"gradle-(\d+(?:\.\d+)+)-(all|bin)\.zip", text)
+    if not m:
+        raise PatchError("gradle-wrapper.properties: không tìm thấy distributionUrl.")
+    if GRADLE_VERSION and tuple(map(int, GRADLE_VERSION.split("."))) > tuple(map(int, m.group(1).split("."))):
+        write(path, text.replace(m.group(0), f"gradle-{GRADLE_VERSION}-{m.group(2)}.zip", 1))
+        say(f"gradle-wrapper.properties: Gradle {m.group(1)} -> {GRADLE_VERSION}")
+    else:
+        say(f"gradle-wrapper.properties: giữ Gradle {m.group(1)}")
+
+
+def uses_builtin_kotlin(android: Path) -> bool:
+    m = AGP_RE.search(read(android / "build.gradle"))
+    return bool(m) and int(m.group(1)) >= 9
+
+
 def patch_root_gradle(android: Path, kotlin_version: str) -> None:
     path = android / "build.gradle"
     text = read(path)
@@ -201,13 +234,16 @@ def patch_root_gradle(android: Path, kotlin_version: str) -> None:
     agp = AGP_RE.search(text)
     if not agp:
         raise PatchError("android/build.gradle: không tìm thấy dòng classpath của Android Gradle Plugin.")
-    agp_major = int(agp.group(1))
-    if agp_major >= 9:
-        raise PatchError(
-            f"Template dùng Android Gradle Plugin {agp.group(1)}.{agp.group(2)}.x (>= 9.0). Từ AGP 9, Kotlin "
-            "được tích hợp sẵn và KHÔNG được áp dụng plugin 'kotlin-android' nữa nên cách vá này không còn "
-            "đúng. Hãy xem lại phần 'Kotlin' trong scripts/patch_android.py trước khi nâng Capacitor."
-        )
+    if AGP_VERSION and ver_tuple(AGP_VERSION) > (int(agp.group(1)), int(agp.group(2))):
+        old = re.search(r"com\.android\.tools\.build:gradle:([\d.]+)", text).group(1)
+        text = text.replace(f"com.android.tools.build:gradle:{old}", f"com.android.tools.build:gradle:{AGP_VERSION}", 1)
+        write(path, text)
+        say(f"android/build.gradle: Android Gradle Plugin {old} -> {AGP_VERSION}")
+    if int(agp.group(1)) >= 9 and not kotlin_version:
+        say("android/build.gradle: AGP 9, dùng Kotlin mặc định của AGP")
+        return
+    # AGP 9+: Kotlin tích hợp sẵn (KHÔNG áp plugin kotlin-android). Chỉ ghim phiên bản KGP qua classpath
+    # (cách chính thức theo developer.android.com/build/releases/agp-9-0-0-release-notes).
 
     if "kotlin-gradle-plugin" in text:
         say("android/build.gradle: đã có kotlin-gradle-plugin, bỏ qua")
@@ -229,15 +265,16 @@ def patch_app_gradle(android: Path, kotlin_version: str, version_code: int, vers
     text = read(path)
     original = text
 
-    # Plugin kotlin-android ngay sau plugin com.android.application.
+    # AGP 8: thêm plugin kotlin-android + kotlin-stdlib. AGP 9+: Kotlin có sẵn, không thêm gì.
+    builtin = uses_builtin_kotlin(android)
     apply_android = "apply plugin: 'com.android.application'"
-    if "apply plugin: 'kotlin-android'" not in text:
+    if not builtin and "apply plugin: 'kotlin-android'" not in text:
         if text.count(apply_android) != 1:
             raise PatchError("app/build.gradle: không tìm thấy dòng \"apply plugin: 'com.android.application'\".")
         text = text.replace(apply_android, apply_android + "\napply plugin: 'kotlin-android'", 1)
 
     # kotlin-stdlib vào khối dependencies { } đầu tiên.
-    if "org.jetbrains.kotlin:kotlin-stdlib" not in text:
+    if not builtin and "org.jetbrains.kotlin:kotlin-stdlib" not in text:
         deps = re.search(r"dependencies\s*\{", text)
         if not deps:
             raise PatchError("app/build.gradle: không tìm thấy khối dependencies { }.")
@@ -257,7 +294,7 @@ def patch_app_gradle(android: Path, kotlin_version: str, version_code: int, vers
 
     if text != original:
         write(path, text)
-    say(f"app/build.gradle: kotlin-android + kotlin-stdlib:{kotlin_version}, versionCode={version_code}, versionName={version_name}")
+    say(f"app/build.gradle: {'Kotlin tích hợp sẵn (AGP 9+)' if builtin else 'kotlin-android + kotlin-stdlib:' + kotlin_version}, versionCode={version_code}, versionName={version_name}")
 
 
 # --------------------------------------------------------------------------- styles.xml
@@ -292,6 +329,9 @@ def copy_sources(root: Path, android: Path, sources: Path, app_id: str) -> None:
         raise PatchError(f"Không có file .kt/.java nào trong {sources}.")
     dest = android / "app" / "src" / "main" / "java" / Path(*app_id.split("."))
     dest.mkdir(parents=True, exist_ok=True)
+    # AGP 9 (Kotlin tích hợp sẵn): file .kt đặt ở src/main/kotlin, thư mục mặc định chắc chắn được biên dịch.
+    kdest = android / "app" / "src" / "main" / "kotlin" / Path(*app_id.split(".")) if uses_builtin_kotlin(android) else dest
+    kdest.mkdir(parents=True, exist_ok=True)
     required = {"TtsFileSaverPlugin.kt", f"{SERVICE_CLASS}.kt", "MainActivity.java"}
     missing = required - {f.name for f in files}
     if missing:
@@ -303,8 +343,8 @@ def copy_sources(root: Path, android: Path, sources: Path, app_id: str) -> None:
             raise PatchError(
                 f"{f.name}: package '{pkg.group(1) if pkg else '?'}' không khớp appId '{app_id}' trong capacitor.config.json."
             )
-        (dest / f.name).write_text(text, encoding="utf-8", newline="\n")
-    say(f"đã chép {len(files)} file native vào {dest.relative_to(root)}: " + ", ".join(f.name for f in files))
+        ((kdest if f.suffix == ".kt" else dest) / f.name).write_text(text, encoding="utf-8", newline="\n")
+    say(f"đã chép {len(files)} file native (.kt vào {kdest.relative_to(root)}, .java vào {dest.relative_to(root)}): " + ", ".join(f.name for f in files))
 
 
 # --------------------------------------------------------------------------- main
@@ -340,6 +380,7 @@ def main() -> int:
         print("Vá project Android:")
         patch_variables(android)
         patch_manifest(android, app_id)
+        patch_wrapper(android)
         patch_root_gradle(android, args.kotlin_version)
         patch_app_gradle(android, args.kotlin_version, args.version_code, args.version_name)
         patch_styles(android)

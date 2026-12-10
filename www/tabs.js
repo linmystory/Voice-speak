@@ -126,7 +126,6 @@
     const render = () => {
       pick.accept = kind.value === 'pdf' ? '.pdf,application/pdf' : '.epub,application/epub+zip';
       const book = books[kind.value];
-      news.items = []; news.at = -1;
     list.replaceChildren(); status.textContent = book ? book.name : 'Chọn một tệp.';
       book?.parts.forEach((part, i) => { const b = el('button', part.title, 'item'); b.onclick = () => open(i); list.append(b); });
       if (book) mark(list, book.at);
@@ -158,11 +157,14 @@
   let listing = 0;
   async function showNews(cat, paper, list, status, news) {
     const mine = ++listing;
+    news.items = []; news.at = -1;
     list.replaceChildren(); status.textContent = 'Đang tải tin…';
     const sources = PAPERS.filter((p, i) => paper < 0 || i === paper).map(p => [p[0], p[1][cat]]).filter(s => s[1]);
     if (!sources.length) { status.textContent = 'Báo này không có danh mục đã chọn.'; return; }
-    const results = await Promise.allSettled(sources.map(async ([name, url]) => {
-      const text = await get(url);
+    const results = await Promise.allSettled(sources.map(async ([name, url], n) => {
+      let text = await get(url);
+      const spare = PAPERS.find(p => p[0] === name)?.[1][1];
+      if (cat === 0 && spare && !/<item[\s>]/i.test(text)) text = await get(spare);
       const plain = s => new DOMParser().parseFromString(s, 'text/html').body.textContent.trim();
       const tag = (block, name) => {
         const m = block.match(new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + name + '>', 'i'));

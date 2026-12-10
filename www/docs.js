@@ -41,11 +41,14 @@
       // đầu/cuối trang lặp lại (header, footer, số trang)
       const key = l => l.replace(/\b([ivxl]+|\d+)\b/gi, '#');
       const edges = p => [...new Set([0, 1, p.length - 2, p.length - 1])].filter(i => p[i] !== undefined);
+      // chỉ coi là đầu/cuối trang khi lặp ở ít nhất 1/4 số trang (hoặc là số trang thuần túy)
+      const minRepeat = Math.max(3, Math.ceil(pages.length * 0.25));
+      const PAGE_NO = /^(trang|page)?\s*([ivxl]+|\d{1,4})$/i;
       const count = {};
       pages.forEach(p => edges(p).forEach(i => count[key(p[i])] = (count[key(p[i])] || 0) + 1));
       const chapters = [{ title: 'Mở đầu', text: '' }];
       pages.forEach(p => {
-        const drop = new Set(edges(p).filter(i => !HEAD.test(fix(p[i])) && count[key(p[i])] >= 5));
+        const drop = new Set(edges(p).filter(i => !HEAD.test(fix(p[i])) && (count[key(p[i])] >= minRepeat || PAGE_NO.test(p[i]))));
         p.filter((l, i) => !drop.has(i)).map(fix).forEach((line, i) => {
           if (i < 4 && HEAD.test(line) && !/\.{3}/.test(line)) chapters.push({ title: line, text: '' });
           const c = chapters[chapters.length - 1];
