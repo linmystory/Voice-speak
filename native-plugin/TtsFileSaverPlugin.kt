@@ -913,6 +913,8 @@ class TtsFileSaverPlugin : Plugin() {
         val rate = readFloatParam(call, "rate", 1.0f)
         val pitch = readFloatParam(call, "pitch", 1.0f)
         val warmup = call.getBoolean("warmup") ?: true
+        // Tạo âm thanh ra file trước rồi tự phát: che độ trễ khởi động của từng đoạn (bộ đọc hay khựng).
+        val prerender = call.getBoolean("prerender") ?: false
         val epochAtCall = stopEpoch.get()
 
         runOnExecutor(call) {
@@ -946,7 +948,7 @@ class TtsFileSaverPlugin : Plugin() {
                 // phần) thì phần còn thiếu được bù bằng phần mềm. 1.0 = khỏi bù.
                 val speedResidual = probeSpeedResidual(engine, voiceName, lang, rate, true)
                 var softwareSpeed = false
-                if (speedResidual != 1.0f && !speakCancelled) {
+                if ((speedResidual != 1.0f || prerender) && !speakCancelled) {
                     try {
                         val dir = File(context.cacheDir, "tts_speed_${System.currentTimeMillis()}")
                         if (dir.mkdirs() || dir.exists()) {
@@ -955,7 +957,7 @@ class TtsFileSaverPlugin : Plugin() {
                             softPlayer = player
                             activePlayer = player
                             softwareSpeed = true
-                            emitSpeedMode(true, speedResidual, false)
+                            if (speedResidual != 1.0f) emitSpeedMode(true, speedResidual, false)
                         }
                     } catch (t: Throwable) {
                         Log.w(TAG, "Không bật được tốc độ phần mềm (đọc theo cách thường): ${t.message}")
@@ -1203,7 +1205,7 @@ class TtsFileSaverPlugin : Plugin() {
                                     softPlayer = null
                                     dropQueued()
                                     try { engine.stop() } catch (_: Throwable) {}
-                                    emitSpeedMode(false, 1.0f, true)
+                                    if (speedResidual != 1.0f) emitSpeedMode(false, 1.0f, true)
                                     continue@loop
                                 }
                             } else {

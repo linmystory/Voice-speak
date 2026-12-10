@@ -482,6 +482,10 @@
 
   let speechQueue = [];      // mảng các câu/đoạn cần đọc
   let queueIndex = 0;        // đoạn đang đọc / sẽ đọc tiếp
+  // Văn bản đến từ tab Đọc báo / PDF-ePub / Trang web: đọc thẳng, KHÔNG ghi vào ô nhập của người dùng.
+  let externalText = null;
+  const currentText = () => (externalText !== null ? externalText : textInput.value);
+  window.TTSApp = { setText(t) { externalText = String(t); }, clearText() { externalText = null; } };
   let lastQueueText = '';    // văn bản đã dùng để xây speechQueue lần gần nhất
   let currentSessionId = 0;  // để phân biệt phiên đọc cũ khi cancel
 
@@ -533,7 +537,7 @@
   // TalkBack (không nhìn thấy ô nhập còn chữ hay không).
   async function stopIfTextClearedWhileSpeaking() {
     if (!isSpeaking) return;
-    if (textInput.value.trim() !== '') return;
+    if (currentText().trim() !== '') return;
     await stopCurrentSpeech();
     resetQueueState();
     setSpeakingUI(false);
@@ -541,11 +545,13 @@
   }
 
   textInput.addEventListener('input', () => {
+    externalText = null; // người dùng gõ/dán -> quay về đọc ô nhập
     updateCharCount();
     stopIfTextClearedWhileSpeaking();
   });
 
   btnClearText.addEventListener('click', () => {
+    externalText = null;
     textInput.value = '';
     updateCharCount();
     textInput.focus();
@@ -1016,7 +1022,8 @@
         lang: voice ? voice.lang : 'vi-VN',
         rate: parseFloat(rateSelect.value),
         pitch: parseFloat(pitchSelect.value),
-        warmup: !!warmup
+        warmup: !!warmup,
+        prerender: (() => { try { return localStorage.getItem('prerender') === '1'; } catch { return false; } })()
       });
     } catch (err) {
       if (sessionId !== currentSessionId) return; // bị hủy do Dừng/Tua giữa chừng
@@ -1128,7 +1135,7 @@
 
     startInFlight = true;
     try {
-      const text = textInput.value;
+      const text = currentText();
       // Hàng đợi rỗng, đã đọc hết toàn bộ, hoặc văn bản đã bị sửa từ lúc dừng
       // -> coi như đọc mới hoàn toàn từ đầu.
       if (speechQueue.length === 0 || queueIndex >= speechQueue.length || text !== lastQueueText) {
@@ -1278,7 +1285,7 @@
 
   btnSaveAudio.addEventListener('click', async () => {
     if (saveInFlight) return; // chặn chạm đúp: chỉ 1 lần xuất file tại 1 thời điểm
-    const text = textInput.value;
+    const text = currentText();
     if (!text || !text.trim()) {
       showToast('Vui lòng nhập văn bản trước khi lưu âm thanh.', true);
       return;

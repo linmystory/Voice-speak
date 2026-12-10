@@ -91,26 +91,19 @@
 
   async function send(full, status, mine) {
     if (play.disabled) { status.textContent = 'Bộ đọc đang bận, thử lại sau.'; return false; }
-    if (input.value.trim() && input.value !== load('lastArticle', '') &&
-        !confirm('Thay văn bản đang có ở tab Giọng nói?')) { status.textContent = ''; return false; }
     if (play.classList.contains('speaking')) {
-      play.click();
+      play.click(); // dừng bài cũ rồi phát ngay nội dung mới
       for (let i = 0; i < 30 && play.classList.contains('speaking'); i++) await new Promise(r => setTimeout(r, 100));
       if (mine !== request || play.classList.contains('speaking')) return false;
     }
-    input.value = full.slice(0, input.maxLength > 0 ? input.maxLength : 25000);
-    save('lastArticle', input.value);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const text = full.slice(0, 200000);
+    if (window.TTSApp) window.TTSApp.setText(text); // đọc thẳng, không ghi vào ô nhập
+    else { input.value = text.slice(0, input.maxLength > 0 ? input.maxLength : 25000); input.dispatchEvent(new Event('input', { bubbles: true })); }
     play.click();
-    status.textContent = full.length > input.value.length ? 'Bài quá dài, chỉ đọc phần đầu.' : 'Đã gửi sang bộ đọc.';
+    status.textContent = '';
     return true;
   }
 
-  function stepper(what, step) {
-    const row = el('div', '', 'row');
-    [[-1, '⏮ ' + what + ' trước'], [1, what + ' tiếp ⏭']].forEach(([d, label]) => { const b = el('button', label); b.onclick = () => step(d); row.append(b); });
-    return row;
-  }
   const mark = (list, i) => [...list.children].forEach((b, n) => b.classList.toggle('now', n === i));
 
   const books = {}; // pdf và epub giữ riêng
@@ -191,6 +184,7 @@
 
   function show(id) {
     request++; listing++; stepFn = null;
+    if (id === 'tts') window.TTSApp?.clearText(); // quay lại ô nhập: nút Phát đọc chữ trong ô
     textCard.hidden = id !== 'tts';
     const lists = id === 'news' || id === 'file';
     playerCard.hidden = lists; transport.hidden = !lists;
@@ -251,6 +245,27 @@
   lcBox.type = 'checkbox'; lcBox.checked = localStorage.getItem('longChunks') === '1';
   lcBox.onchange = () => { try { localStorage.setItem('longChunks', lcBox.checked ? '1' : '0'); } catch {} };
   lc.append(lcBox, ' Đoạn đọc dài (nếu bộ đọc hay ngắt quãng; khi tua sẽ lùi nhiều chữ hơn)'); panel.append(lc);
+  const flag = (key, label) => {
+    const l = el('label'), box = el('input');
+    box.type = 'checkbox'; try { box.checked = localStorage.getItem(key) === '1'; } catch {}
+    box.onchange = () => { try { localStorage.setItem(key, box.checked ? '1' : '0'); } catch {} if (key === 'keepAwake') applyWake(); };
+    l.append(box, ' ' + label); panel.append(l); return box;
+  };
+  flag('prerender', 'Tạo âm thanh trước (đỡ khựng giữa các đoạn, tốn pin hơn)');
+  // Giữ màn hình luôn sáng (Screen Wake Lock); mất khi app ra nền nên xin lại khi quay về
+  let wake = null;
+  async function applyWake() {
+    let on = false; try { on = localStorage.getItem('keepAwake') === '1'; } catch {}
+    try {
+      if (on && !document.hidden && !wake && navigator.wakeLock) {
+        wake = await navigator.wakeLock.request('screen');
+        wake.addEventListener('release', () => { wake = null; });
+      } else if (!on && wake) { await wake.release(); wake = null; }
+    } catch { wake = null; }
+  }
+  const keep = flag('keepAwake', 'Giữ màn hình luôn sáng');
+  if (!navigator.wakeLock) { keep.disabled = true; keep.parentElement.append(' (máy không hỗ trợ)'); }
+  document.addEventListener('visibilitychange', applyWake); applyWake();
   const last = load('tab', 'tts');
   show(TABS.some(t => t[0] === last) && !hidden.includes(last) ? last : 'tts');
 })();

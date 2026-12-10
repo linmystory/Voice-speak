@@ -515,3 +515,10 @@ trên một máy/engine cụ thể:
 - Mã Kotlin (`*.kt`) chép vào `app/src/main/kotlin/...`; mã Java ở `app/src/main/java/...`.
 - Bản release bật R8 mặc định. Bản debug trên GitHub không dùng R8.
 - **Chưa build thử**: lần build đầu trên GitHub Actions là phép thử thật. Lỗi thì gửi log bước đỏ.
+
+## Cài đặt ⚙️ (v3.2)
+
+- **Đoạn đọc dài:** gửi đoạn 600 ký tự thay vì 180 → ít lần gọi bộ đọc hơn, ít khựng ở chỗ nối đoạn.
+- **Tạo âm thanh trước:** bộ đọc tạo sẵn các đoạn tiếp theo thành file âm thanh (xếp trước 4 đoạn) rồi app tự phát liền mạch, nên độ trễ khởi động của từng đoạn không còn lọt vào tai. Đổi lại: chờ lâu hơn một chút lúc bắt đầu và tốn pin hơn. Dùng lại đường phát "tốc độ phần mềm" đã có sẵn.
+- **Giữ màn hình luôn sáng:** dùng Screen Wake Lock của WebView; tắt công tắc thì hành vi như cũ.
+- Bài báo, chương sách, trang web được đọc thẳng, **không còn ghi vào ô nhập** của tab Giọng nói. Nút "Lưu âm thanh" ở trên cùng lưu đúng nội dung đang đọc.
