@@ -302,7 +302,7 @@
     Object.entries(boxes).forEach(([k, box]) => { box.checked = k.startsWith('tab:'); box.onchange(); });
     for (const id of ['rateSelect', 'pitchSelect']) { const sel = $(id); if (sel) { sel.value = '1.0'; sel.dispatchEvent(new Event('change', { bubbles: true })); } }
   });
-  panel.append(el('small', 'Phiên bản mã nguồn 3.6.0 · cần Android 15 trở lên', 'sver'));
+  panel.append(el('small', 'Phiên bản mã nguồn 3.6.1 · cần Android 15 trở lên', 'sver'));
   const last = load('tab', 'tts');
   show(TABS.some(t => t[0] === last) && !hidden.includes(last) ? last : 'tts');
 })();
