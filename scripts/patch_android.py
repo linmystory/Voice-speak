@@ -23,18 +23,18 @@ from pathlib import Path
 # Phiên bản Kotlin Gradle Plugin. Đã đối chiếu bảng tương thích chính thức của Kotlin:
 # KGP 2.4.20-2.4.21 hỗ trợ Gradle 7.6.3-9.7.0 và AGP 8.5.2-9.3.1 -> bao trọn template
 # Capacitor 8.x (AGP 8.13.0, Gradle 8.14.3). Capacitor 9 (AGP 9.4.1) dùng Kotlin tích hợp sẵn của AGP,
-# nên KOTLIN_VERSION chỉ còn dùng cho nhánh AGP 8.
-KOTLIN_VERSION = "2.4.21"
+# KOTLIN_VERSION được ghim bằng classpath kotlin-gradle-plugin (cả AGP 8 lẫn AGP 9).
+KOTLIN_VERSION = "2.5.0"  # ra 02/12/2026; cần AGP >= 8.8.2, Gradle >= 8.14, JDK 17+. Muốn bản cũ: "2.4.21"
 
 # Phiên bản công cụ build, kiểm tra ngày 10/12/2026 (nguồn: developer.android.com, GitHub releases):
 #   - AGP 9.5.3: bản ổn định mới nhất (AGP 9.6 vẫn là bản xem trước). Gradle tối thiểu 9.6.0.
-#   - Gradle 9.9.3: bản mới nhất (27/11/2026).
+#   - Gradle 9.9.4: bản mới nhất (10/12/2026). Nếu muốn bản đã "chín" hơn, đặt "9.9.3" (27/11/2026).
 # Template Capacitor 9.1.1 dùng AGP 9.4.1 + Gradle 9.8.2; script chỉ NÂNG, không bao giờ hạ.
 # Muốn đi đúng bản của template: đặt AGP_VERSION = "" và GRADLE_VERSION = "".
 # Với AGP 9, Kotlin do AGP quản lý (mặc định KGP 2.2.10 ở AGP 9.0-9.5); KOTLIN_VERSION được ghim
 # bằng classpath kotlin-gradle-plugin theo hướng dẫn chính thức. Đặt KOTLIN_VERSION = "" để dùng mặc định của AGP.
 AGP_VERSION = "9.5.3"
-GRADLE_VERSION = "9.9.3"
+GRADLE_VERSION = "9.9.4"
 
 # minSdkVersion: bản này chỉ hỗ trợ Android 15 (API 35) trở lên.
 MIN_SDK = 35

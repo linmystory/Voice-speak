@@ -1,4 +1,4 @@
-const assert = require('assert'), fs = require('fs'), JSZip = require('jszip'), { JSDOM } = require('jsdom');
+const assert = require('assert'), fs = require('fs'), JSZip = require('../www/jszip.min.js'), { JSDOM } = require('jsdom');
 const D = require('../www/docs.js');
 (async () => {
   assert.strictEqual(D.fromVni('Phuïng Sôn, MUÏC LUÏC, ñöôøng'), 'Phụng Sơn, MỤC LỤC, đường');

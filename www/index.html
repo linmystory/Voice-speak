@@ -351,7 +351,7 @@
     <div class="settings-wrap">
       <button class="icon-btn" id="btnSettings" title="Cài đặt" aria-label="Mở cài đặt giọng đọc" aria-haspopup="true" aria-expanded="false">⚙️</button>
       <div class="settings-panel" id="settingsPanel">
-        <div class="settings-panel-title">🎛️ Cài đặt giọng đọc</div>
+        <div class="settings-panel-title">🎙️ Giọng đọc</div>
         <div class="field">
           <label for="engineSelect">Danh sách bộ đọc</label>
           <select id="engineSelect"></select>
@@ -977,6 +977,9 @@
     // Nhiều bộ đọc (ngoài Google) bỏ qua yêu cầu đổi tốc độ. App tự đo, và nếu bộ đọc không
     // làm đúng thì tự chỉnh tốc độ bằng phần mềm; thông báo 1 lần để người dùng biết vì sao
     // lúc này tiếng được xử lý thêm (và nếu phải bỏ cách đó thì cũng biết vì sao tốc độ không đổi).
+    plugin.addListener('onlineVoiceFallback', (data) => {
+      showToast('Giọng online gặp lỗi' + (data && data.reason ? ' (' + data.reason + ')' : '') + ', các đoạn lỗi sẽ đọc bằng giọng máy. Kiểm tra khóa API, hạn mức hoặc mạng.', true);
+    });
     plugin.addListener('speedMode', (data) => {
       if (!data) return;
       if (data.fallback) {
@@ -1015,6 +1018,7 @@
     let result;
     try {
       // 1 LỆNH GỌI DUY NHẤT cho toàn bộ phần còn lại — xem giải thích ở trên.
+      if (window.OnlineVoice && window.OnlineVoice.config()) window.OnlineVoice.addChars(speechQueue.slice(startIndex).reduce((n, c) => n + c.length, 0));
       result = await plugin.speak({
         chunks: speechQueue,
         startIndex: startIndex,
@@ -1023,6 +1027,7 @@
         rate: parseFloat(rateSelect.value),
         pitch: parseFloat(pitchSelect.value),
         warmup: !!warmup,
+        online: (window.OnlineVoice && window.OnlineVoice.config()) || null,
         prerender: (() => { try { return localStorage.getItem('prerender') === '1'; } catch { return false; } })()
       });
     } catch (err) {
@@ -1628,6 +1633,7 @@
 <script src="Readability.js"></script>
 <script src="jszip.min.js"></script>
 <script src="docs.js"></script>
+<script src="online.js"></script>
 <script src="tabs.js"></script>
 </body>
 </html>

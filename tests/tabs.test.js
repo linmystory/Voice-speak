@@ -4,7 +4,8 @@ const { window: w } = new JSDOM(html, { url: 'https://localhost', runScripts: 'o
 const rss = '<rss><channel><item><title><![CDATA[Tin A & B]]></title><link>https://x.vn/a?x=1&y=2</link><pubDate>Fri, 13 Nov 2026 11:07:00 +07</pubDate></item></channel></rss>';
 const page = '<html><body><article><h1>Tin A</h1>' + '<p>Nội dung bài báo đủ dài để bộ lọc nhận ra, có dấu phẩy, có câu.</p>'.repeat(8) + '</article></body></html>';
 let captured = '', cleared = 0; w.TTSApp = { setText: t => { captured = t; }, clearText() { cleared++; } };
-w.Capacitor = { Plugins: { CapacitorHttp: { get: async ({ url }) => ({ status: 200, data: url.endsWith('.rss') ? rss : page }) } } };
+w.Capacitor = { Plugins: { CapacitorHttp: { get: async ({ url }) => ({ status: 200, data: url.endsWith('.rss') ? (url.includes('tin-moi-nhat') ? '<?xml version="1.0"?><rss><channel></channel></rss>' : rss) : page }) } } };
+w.localStorage.setItem('listenedBooks', JSON.stringify([{ name: 'a.pdf', kind: 'pdf', at: 2, title: 'Chương III', total: 15, time: 1 }]));
 w.eval(fs.readFileSync('www/Readability.js', 'utf8')); w.eval(fs.readFileSync('www/tabs.js', 'utf8'));
 const d = w.document, tick = () => new Promise(r => setTimeout(r, 100));
 (async () => {
@@ -26,5 +27,14 @@ const d = w.document, tick = () => new Promise(r => setTimeout(r, 100));
   d.querySelector('[data-id=tts]').click(); assert(cleared >= 1, 'về tab Giọng nói phải bỏ nguồn văn bản ngoài');
   const labels = [...d.querySelectorAll('#settingsPanel label')].map(l => l.textContent);
   assert(labels.some(t => t.includes('Giữ màn hình luôn sáng')) && labels.some(t => t.includes('Tạo âm thanh trước')));
+  w.confirm = () => true;
+  assert.strictEqual(w.localStorage.getItem('readLinks'), null, 'báo đã đọc không được lưu');
+  const panelText = () => d.querySelector('#settingsPanel').textContent;
+  assert(panelText().includes('Sách đã nghe') && panelText().includes('a.pdf') && panelText().includes('Chương III'));
+  [...d.querySelectorAll('#settingsPanel .sbtn')].find(b => b.textContent.includes('Xóa tất cả sách đã nghe')).click();
+  assert(panelText().includes('Chưa có sách nào') && !panelText().includes('a.pdf'));
+  assert.strictEqual(w.localStorage.getItem('listenedBooks'), '[]');
+  const titles = [...d.querySelectorAll('#settingsPanel .settings-panel-title')].map(x => x.textContent);
+  assert.deepStrictEqual(titles.map(t => t.replace(/^\P{L}+/u, '')), ['Giọng đọc', 'Phát âm thanh', 'Màn hình', 'Chức năng hiển thị', 'Khác']);
   console.log('tabs test: OK'); w.close();
 })().catch(e => { console.error(e); process.exit(1); });

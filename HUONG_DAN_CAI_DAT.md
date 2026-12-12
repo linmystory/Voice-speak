@@ -503,12 +503,12 @@ trên một máy/engine cụ thể:
 |---|---|---|---|
 | Capacitor | 8.6.3 | **9.1.1** | GitHub releases (07/12/2026) |
 | Android Gradle Plugin | 8.13.0 | **9.5.3** (9.6 mới là bản xem trước) | developer.android.com |
-| Gradle | 8.14.3 | **9.9.3** (27/11/2026) | GitHub gradle/gradle |
+| Gradle | 8.14.3 | **9.9.4** (10/12/2026; 9.9.3 nếu muốn bản đã chín hơn) | GitHub gradle/gradle |
 | compileSdk / targetSdk | 36 | **37** | template Capacitor 9.1.1 |
 | minSdk | 29 | **35** (Android 15) | do app đặt |
-| Kotlin | plugin 2.4.21 | **2.4.21** ghim qua classpath (AGP 9 tích hợp sẵn Kotlin) | Kotlin 2.5.0 mới ra 02/12, chưa dùng |
+| Kotlin | plugin 2.4.21 | **2.5.0** (02/12/2026) ghim qua classpath; AGP 9 tích hợp sẵn Kotlin | kotlinlang.org: cần AGP >= 8.8.2, Gradle >= 8.14, JDK 17+ |
 | androidx (activity 1.13.0, appcompat 1.8.0, core 1.19.1, fragment 1.9.1, coordinatorlayout 1.3.0) | — | đã là bản ổn định mới nhất | developer.android.com/jetpack/androidx/versions |
-| pdf.js / actions/checkout | — | 6.5.438 / v7 | GitHub releases |
+| pdf.js / jszip / Readability / actions (checkout v7, setup-node v7, setup-java v6) | — | 6.5.438 / 3.10.2 / 0.6.0 / bản mới nhất của từng dòng | GitHub, npm (11/12/2026) |
 
 - `scripts/patch_android.py` chỉ **nâng**, không hạ: template Capacitor dùng AGP 9.4.1 + Gradle 9.8.2, script nâng lên 9.5.3 + 9.9.3 (AGP 9.5 cần Gradle >= 9.6.0).
 - Nếu build lỗi do bộ đôi này, đặt `AGP_VERSION = ""` và `GRADLE_VERSION = ""` ở đầu script để quay về bản của template Capacitor; đặt `KOTLIN_VERSION = ""` để dùng Kotlin mặc định của AGP.
@@ -516,9 +516,21 @@ trên một máy/engine cụ thể:
 - Bản release bật R8 mặc định. Bản debug trên GitHub không dùng R8.
 - **Chưa build thử**: lần build đầu trên GitHub Actions là phép thử thật. Lỗi thì gửi log bước đỏ.
 
-## Cài đặt ⚙️ (v3.2)
+## Cài đặt ⚙️ (v3.3: chia nhóm Giọng đọc · Phát âm thanh · Màn hình · Chức năng hiển thị · Khác)
 
 - **Đoạn đọc dài:** gửi đoạn 600 ký tự thay vì 180 → ít lần gọi bộ đọc hơn, ít khựng ở chỗ nối đoạn.
 - **Tạo âm thanh trước:** bộ đọc tạo sẵn các đoạn tiếp theo thành file âm thanh (xếp trước 4 đoạn) rồi app tự phát liền mạch, nên độ trễ khởi động của từng đoạn không còn lọt vào tai. Đổi lại: chờ lâu hơn một chút lúc bắt đầu và tốn pin hơn. Dùng lại đường phát "tốc độ phần mềm" đã có sẵn.
 - **Giữ màn hình luôn sáng:** dùng Screen Wake Lock của WebView; tắt công tắc thì hành vi như cũ.
 - Bài báo, chương sách, trang web được đọc thẳng, **không còn ghi vào ô nhập** của tab Giọng nói. Nút "Lưu âm thanh" ở trên cùng lưu đúng nội dung đang đọc.
+- **Khác:** mục "Sách đã nghe" liệt kê các sách PDF/ePub đã nghe (tên, chương, vị trí; bấm ✕ để xóa từng sách hoặc xóa tất cả). **Báo, văn bản và trang web không lưu gì sau khi nghe.** "Khôi phục mặc định" đưa các công tắc, tab hiển thị, tốc độ và cao độ về mặc định.
+
+## Giọng online Google Cloud / Azure (v3.4)
+
+- ⚙️ → **Giọng online**: chọn Google Cloud hoặc Azure Speech, dán **khóa API của bạn** (Azure thêm vùng, ví dụ `southeastasia`), bấm **Tải danh sách giọng** để lấy các giọng tiếng Việt của chính nhà cung cấp đó (Google: Chirp 3 HD, Neural2, WaveNet…; Azure: HoaiMy, NamMinh…), rồi chọn giọng.
+- App gọi dịch vụ từ Kotlin (`native-plugin/OnlineTts.kt`), nhận WAV 24 kHz rồi phát bằng đường "tạo âm thanh rồi phát" có sẵn (tạo trước 4 đoạn), nên liền mạch, tắt màn hình vẫn đọc. Tốc độ do app tự đổi theo thanh tốc độ.
+- Lỗi mạng, sai khóa hoặc hết hạn mức: đoạn lỗi tự đọc bằng giọng máy và có thông báo.
+- Khóa API lưu trong bộ nhớ riêng của app (chưa mã hóa bằng Keystore), không nằm trong mã hay trên GitHub. Nên **giới hạn khóa Google chỉ dùng cho Cloud Text-to-Speech API**.
+- Văn bản được gửi lên Google/Microsoft; vượt hạn mức miễn phí sẽ bị tính phí. Bộ đếm ký tự trong ⚙️ chỉ là ước tính.
+- Test: `node tests/online.test.js`.
+
+- **Lưu ý Kotlin 2.5.0:** trang tương thích của Kotlin ghi Gradle được hỗ trợ đầy đủ tối đa là **9.8.1**, trong khi script đặt 9.9.4 (vượt mức đã kiểm thử, thường chỉ có cảnh báo). Nếu build lỗi: đặt `GRADLE_VERSION = "9.8.1"` hoặc `KOTLIN_VERSION = "2.4.21"` ở đầu `scripts/patch_android.py`.

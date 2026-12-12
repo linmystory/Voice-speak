@@ -128,6 +128,8 @@ class TtsFileSaverPlugin : Plugin() {
     // isShutdown/isTerminated được kiểm tra trước khi execute() để tránh
     // RejectedExecutionException sau khi Activity đã bị huỷ.
     private var executor: ExecutorService = Executors.newSingleThreadExecutor()
+    // Luồng nền gọi giọng online (daemon: không giữ tiến trình sống).
+    private val onlineExecutor: ExecutorService = Executors.newFixedThreadPool(3) { r -> Thread(r, "online-tts").apply { isDaemon = true } }
 
     // Độ dài an toàn mỗi đoạn văn bản gửi cho TTS (ký tự). Android TTS có giới
     // hạn thực tế do TextToSpeech.getMaxSpeechInputLength() cung cấp, nhưng ta
@@ -915,6 +917,8 @@ class TtsFileSaverPlugin : Plugin() {
         val warmup = call.getBoolean("warmup") ?: true
         // Tạo âm thanh ra file trước rồi tự phát: che độ trễ khởi động của từng đoạn (bộ đọc hay khựng).
         val prerender = call.getBoolean("prerender") ?: false
+        // Giọng online (Google/Azure): null = dùng giọng máy. Có thì luôn đi đường "tạo file rồi phát".
+        val online = OnlineTts.fromJson(call.getObject("online"))
         val epochAtCall = stopEpoch.get()
 
         runOnExecutor(call) {
@@ -942,13 +946,14 @@ class TtsFileSaverPlugin : Plugin() {
                 // Bật dịch vụ nền NGAY khi bắt đầu phiên đọc (app đang ở foreground vì người
                 // dùng vừa bấm Phát) để việc đo tốc độ/đọc sau đó không bị ngắt khi khóa màn hình.
                 startKeepAliveService()
-                applyVoiceSettings(engine, voiceName, lang, rate, pitch)
+                applyVoiceSettings(engine, voiceName, lang, if (online != null) 1.0f else rate, pitch)
 
                 // Engine có thật sự đọc nhanh/chậm theo `rate` không? Nếu không (hoặc chỉ một
                 // phần) thì phần còn thiếu được bù bằng phần mềm. 1.0 = khỏi bù.
-                val speedResidual = probeSpeedResidual(engine, voiceName, lang, rate, true)
+                // Giọng online luôn ra tốc độ 1.0: tự đổi tốc độ bằng đúng giá trị người dùng chọn.
+                val speedResidual = if (online != null) rate else probeSpeedResidual(engine, voiceName, lang, rate, true)
                 var softwareSpeed = false
-                if ((speedResidual != 1.0f || prerender) && !speakCancelled) {
+                if ((speedResidual != 1.0f || prerender || online != null) && !speakCancelled) {
                     try {
                         val dir = File(context.cacheDir, "tts_speed_${System.currentTimeMillis()}")
                         if (dir.mkdirs() || dir.exists()) {
@@ -957,7 +962,7 @@ class TtsFileSaverPlugin : Plugin() {
                             softPlayer = player
                             activePlayer = player
                             softwareSpeed = true
-                            if (speedResidual != 1.0f) emitSpeedMode(true, speedResidual, false)
+                            if (speedResidual != 1.0f && online == null) emitSpeedMode(true, speedResidual, false)
                         }
                     } catch (t: Throwable) {
                         Log.w(TAG, "Không bật được tốc độ phần mềm (đọc theo cách thường): ${t.message}")
@@ -1040,6 +1045,28 @@ class TtsFileSaverPlugin : Plugin() {
                 val queued = arrayOfNulls<SpeakSlot>(items.size)
 
                 // Gửi đoạn thứ `at` vào hàng đợi engine (QUEUE_ADD). null = engine từ chối ngay.
+                // Giọng online: tạo file WAV trên luồng riêng. Lỗi mạng/hết hạn mức thì để engine hệ thống
+                // tạo đoạn này với CÙNG utteranceId (listener chung sẽ hoàn tất ô), nghe tiếp bằng giọng máy.
+                val onlineWarned = java.util.concurrent.atomic.AtomicBoolean(false)
+                fun submitOnline(cfg: OnlineTts.Config, text: String, file: File, uid: String, slot: SpeakSlot) {
+                    onlineExecutor.execute {
+                        try {
+                            if (speakCancelled) return@execute
+                            OnlineTts.synthesizeToWav(cfg, text, file)
+                            if (slot.outcome.compareAndSet(OUTCOME_PENDING, OUTCOME_DONE)) slot.latch.countDown()
+                        } catch (t: Throwable) {
+                            // Phiên đọc đã bị dừng/thay bằng phiên mới: bỏ, KHÔNG gọi engine hệ thống chen vào phiên mới.
+                            if (speakCancelled || stopEpoch.get() != epochAtCall) return@execute
+                            Log.w(TAG, "Giọng online lỗi, dùng giọng máy cho đoạn này: ${t.message}")
+                            if (onlineWarned.compareAndSet(false, true)) {
+                                notifyListeners("onlineVoiceFallback", JSObject().put("reason", t.message ?: ""))
+                            }
+                            val r2 = try { engine.synthesizeToFile(text, Bundle(), file, uid) } catch (_: Throwable) { TextToSpeech.ERROR }
+                            if (r2 != TextToSpeech.SUCCESS && slot.outcome.compareAndSet(OUTCOME_PENDING, OUTCOME_ERROR)) slot.latch.countDown()
+                        }
+                    }
+                }
+
                 fun submitItem(at: Int): SpeakSlot? {
                     val item = items[at]
                     val uid = newUtteranceId("speak_${item.sentenceIndex}_${item.subIdx}")
@@ -1049,7 +1076,10 @@ class TtsFileSaverPlugin : Plugin() {
                     val slot = SpeakSlot(uid, CountDownLatch(1), AtomicInteger(OUTCOME_PENDING), wavFile)
                     slots[uid] = slot
                     val r = try {
-                        if (wavFile != null) {
+                        if (wavFile != null && online != null) {
+                            submitOnline(online, item.text, wavFile, uid, slot)
+                            TextToSpeech.SUCCESS
+                        } else if (wavFile != null) {
                             engine.synthesizeToFile(item.text, Bundle(), wavFile, uid)
                         } else {
                             engine.speak(item.text, TextToSpeech.QUEUE_ADD, Bundle(), uid)
@@ -1205,7 +1235,7 @@ class TtsFileSaverPlugin : Plugin() {
                                     softPlayer = null
                                     dropQueued()
                                     try { engine.stop() } catch (_: Throwable) {}
-                                    if (speedResidual != 1.0f) emitSpeedMode(false, 1.0f, true)
+                                    if (speedResidual != 1.0f && online == null) emitSpeedMode(false, 1.0f, true)
                                     continue@loop
                                 }
                             } else {

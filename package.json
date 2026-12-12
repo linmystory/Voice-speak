@@ -10,7 +10,7 @@
     "sync": "npx cap sync android",
     "open:android": "npx cap open android",
     "build:android": "cd android && ./gradlew assembleDebug",
-    "test": "npm run test:java && npm run test:ui && node tests/tabs.test.js && node tests/docs.test.js",
+    "test": "npm run test:java && npm run test:ui && node tests/tabs.test.js && node tests/online.test.js && node tests/docs.test.js",
     "test:java": "bash tests/run-java-tests.sh",
     "test:ui": "node tests/ui.test.js"
   },
@@ -21,7 +21,7 @@
   "devDependencies": {
     "@capacitor/cli": "9.1.1",
     "jsdom": "31.0.1",
-    "jszip": "3.10.1",
+    "jszip": "3.10.2",
     "pdfjs-dist": "6.5.438"
   }
 }
