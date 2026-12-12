@@ -30,7 +30,7 @@
 .tabs button{flex:1;border:0;background:none;color:inherit;font-size:12px;padding:8px 2px;opacity:.6}.tabs button.on{opacity:1;font-weight:700}
 .pane{padding:8px}.pane select,.pane input,.pane>button{width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px}
 .item{display:block;width:100%;text-align:left;padding:12px;margin-bottom:6px;border:1px solid #8886;border-radius:10px;background:none;color:inherit;font-size:15px}
-.item small{display:block;opacity:.7}.sg{margin-top:16px}.srow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;color:var(--text-main);font-size:15px}.srow input{width:20px;height:20px;margin-top:2px;flex:none}.srow small{display:block;color:var(--text-dim);font-size:12px;margin-top:2px}.sbtn{display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);color:var(--text-main);font-size:14px}.blist{margin-top:8px}.oline select,.oline input{width:100%;box-sizing:border-box;margin:4px 0;padding:10px;font-size:15px;background:var(--bg-input);color:var(--text-main);border:1px solid var(--border);border-radius:10px}.bhead{font-size:14px;margin-bottom:4px;color:var(--text-main)}.brow{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border);font-size:14px;color:var(--text-main);word-break:break-word}.brow small{display:block;color:var(--text-dim);font-size:12px}.brow button{flex:none;border:0;background:none;color:var(--text-dim);font-size:16px;padding:4px 8px}.sver{display:block;margin-top:12px;color:var(--text-dim);font-size:12px}.item.now{border:2px solid}.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:var(--bg-main);color:var(--text-main);padding:4px 0 2px}.bar>button{width:100%;box-sizing:border-box;margin:0 0 6px;padding:10px}.bar button,.pane>button{background:var(--bg-card);color:var(--text-main);border:1px solid var(--border);border-radius:12px;font-size:15px}.bar input,.pane input[type=file]{color:var(--text-main)}.row{display:flex;gap:6px;margin-bottom:6px}.row>*{flex:1;margin:0!important;padding:10px}`));
+.item small{display:block;opacity:.7}.sx{position:fixed;inset:0;z-index:40;background:var(--bg-main);color:var(--text-main);overflow-y:auto;padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(28px + env(safe-area-inset-bottom,0px))}.sxbar{display:flex;align-items:center;gap:10px;margin-bottom:12px}.sxback{width:40px;height:40px;border-radius:50%;border:0;background:var(--bg-card);color:var(--text-main);font-size:20px}.sxtitle{font-size:24px;font-weight:600}.sxsearch{width:100%;box-sizing:border-box;padding:12px 16px;margin-bottom:14px;border-radius:24px;border:1px solid var(--border);background:var(--bg-card);color:var(--text-main);font-size:15px}.sxg{background:var(--bg-card);border:1px solid var(--border);border-radius:16px;margin-bottom:12px;overflow:hidden}.sxitem{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;padding:12px 14px;border:0;border-top:1px solid var(--border);background:none;color:inherit;text-align:left;font-size:15px}.sxg>.sxitem:first-child,.sxsub>.sxitem:first-child{border-top:0}.sxic{width:36px;height:36px;border-radius:50%;background:var(--bg-input);display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}.sxt{flex:1;min-width:0}.sxt b{display:block;font-weight:500}.sxt small{display:block;color:var(--text-dim);font-size:13px;margin-top:1px}.sxg .sxt small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.sxch{color:var(--text-dim);font-size:22px}.sxsw{appearance:none;-webkit-appearance:none;flex:none;width:42px;height:24px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border);position:relative;margin:0}.sxsw::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--text-dim);transition:left .15s}.sxsw:checked{background:var(--accent);border-color:transparent}.sxsw:checked::after{left:21px;background:#04111a}.sxsw:disabled{opacity:.4}.sxsub{background:var(--bg-card);border:1px solid var(--border);border-radius:16px;padding:8px 14px}.sxsub .field{margin:10px 0}.sg{margin-top:16px}.srow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;color:var(--text-main);font-size:15px}.srow input{width:20px;height:20px;margin-top:2px;flex:none}.srow small{display:block;color:var(--text-dim);font-size:12px;margin-top:2px}.sbtn{display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);color:var(--text-main);font-size:14px}.blist{margin-top:8px}.oline select,.oline input{width:100%;box-sizing:border-box;margin:4px 0;padding:10px;font-size:15px;background:var(--bg-input);color:var(--text-main);border:1px solid var(--border);border-radius:10px}.bhead{font-size:14px;margin-bottom:4px;color:var(--text-main)}.brow{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border);font-size:14px;color:var(--text-main);word-break:break-word}.brow small{display:block;color:var(--text-dim);font-size:12px}.brow button{flex:none;border:0;background:none;color:var(--text-dim);font-size:16px;padding:4px 8px}.sver{display:block;margin-top:12px;color:var(--text-dim);font-size:12px}.item.now{border:2px solid}.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:var(--bg-main);color:var(--text-main);padding:4px 0 2px}.bar>button{width:100%;box-sizing:border-box;margin:0 0 6px;padding:10px}.bar button,.pane>button{background:var(--bg-card);color:var(--text-main);border:1px solid var(--border);border-radius:12px;font-size:15px}.bar input,.pane input[type=file]{color:var(--text-main)}.row{display:flex;gap:6px;margin-bottom:6px}.row>*{flex:1;margin:0!important;padding:10px}`));
   const pane = el('div', '', 'pane'), nav = el('nav', '', 'tabs');
   app.append(pane);
   const playerCard = play.closest('.card'), dock = el('div', '', 'dock'), transport = el('div', '', 'transport');
@@ -227,43 +227,50 @@
   }
 
   TABS.forEach(([id, icon, name]) => { const b = el('button', icon + ' ' + name); b.dataset.id = id; b.onclick = () => show(id); nav.append(b); });
-  // ===== Cài đặt (giữ bảng cũ, chia nhóm): Giọng đọc · Phát âm thanh · Màn hình · Chức năng hiển thị · Khác =====
-  const panel = $('settingsPanel'), boxes = {};
-  const head = t => panel.append(el('div', t, 'settings-panel-title sg'));
-  const row = (title, hint) => {
-    const r = el('label', '', 'srow'), txt = el('span', title);
-    if (hint) txt.append(el('small', hint));
-    r.append(el('input'), txt); r.firstChild.type = 'checkbox'; panel.append(r); return r.firstChild;
+  // ===== Cài đặt: trang toàn màn hình kiểu Google/Claude (nhóm bo góc, dòng có biểu tượng + giá trị, trang con) =====
+  const orig = $('settingsPanel'), boxes = {};
+  let panel = orig; // nơi row/flag/act đang thêm phần tử vào
+  const ov = el('div', '', 'sx'), bar = el('div', '', 'sxbar'), back = el('button', '←', 'sxback'), ttl = el('div', 'Cài đặt', 'sxtitle');
+  back.setAttribute('aria-label', 'Quay lại'); bar.append(back, ttl);
+  const search = el('input', '', 'sxsearch'); search.placeholder = 'Tìm trong cài đặt'; search.type = 'search';
+  const mainEl = el('div'), subs = {};
+  ov.hidden = true; ov.append(bar, search, mainEl); document.body.append(ov);
+  const sub = (id, title) => { const d = el('div', '', 'sxsub'); d.hidden = true; d.dataset.title = title; subs[id] = d; ov.append(d); return d; };
+  const group = () => { const g = el('div', '', 'sxg'); mainEl.append(g); return g; };
+  const selText = id => $(id)?.selectedOptions?.[0]?.textContent?.trim() || '';
+
+  const row = (title, hint, icon) => { // dòng có công tắc bên phải
+    const r = el('label', '', 'sxitem'), t = el('span', '', 'sxt'), box = el('input', '', 'sxsw');
+    if (icon) r.append(el('span', icon, 'sxic'));
+    t.append(el('b', title)); if (hint) t.append(el('small', hint));
+    box.type = 'checkbox'; r.append(t, box); r.dataset.q = (title + ' ' + (hint || '')).toLowerCase(); panel.append(r); return box;
   };
-  const flag = (key, title, hint) => {
-    const box = boxes[key] = row(title, hint);
+  const flag = (key, title, hint, icon) => {
+    const box = boxes[key] = row(title, hint, icon);
     try { box.checked = localStorage.getItem(key) === '1'; } catch {}
     box.onchange = () => { try { localStorage.setItem(key, box.checked ? '1' : '0'); } catch {} if (key === 'keepAwake') applyWake(); };
     return box;
   };
+  const sums = []; // [phần tử small, hàm tính giá trị] để làm mới khi quay về trang chính
+  const item = (icon, title, summary, onClick) => {
+    const g = el('button', '', 'sxitem'), t = el('span', '', 'sxt'), sm = el('small', summary ? summary() : '');
+    t.append(el('b', title), sm); g.append(el('span', icon, 'sxic'), t);
+    if (onClick && onClick !== 'plain') g.append(el('span', '›', 'sxch'));
+    if (summary) sums.push([sm, summary, g, title]);
+    g.dataset.q = title.toLowerCase(); if (typeof onClick === 'function') g.onclick = onClick; return g;
+  };
 
-  window.OnlineVoice?.mount(panel, { el, head });
-
-  head('Phát âm thanh');
+  // 1) Giọng đọc: dời nguyên các ô chọn có sẵn (giữ nguyên mọi listener) vào trang con
+  const vp = sub('voice', 'Giọng đọc');
+  [...orig.children].filter(c => c.classList.contains('field')).forEach(c => vp.append(c));
+  // 2) Giọng online
+  const op = sub('online', 'Giọng online'); window.OnlineVoice?.mount(op, { el, head: () => {} });
+  // 3) Phát âm thanh
+  panel = sub('play', 'Phát âm thanh');
   flag('longChunks', 'Đoạn đọc dài', 'Gửi đoạn dài hơn cho bộ đọc, ít khựng ở chỗ nối. Khi tua sẽ lùi nhiều chữ hơn.');
   flag('prerender', 'Tạo âm thanh trước', 'Bộ đọc tạo sẵn các đoạn tiếp theo rồi app tự phát liền mạch. Chờ lâu hơn lúc bắt đầu, tốn pin hơn.');
-
-  head('Màn hình');
-  let wake = null; // Screen Wake Lock bị nhả khi app ra nền nên xin lại khi quay về
-  async function applyWake() {
-    let on = false; try { on = localStorage.getItem('keepAwake') === '1'; } catch {}
-    try {
-      if (on && !document.hidden && !wake && navigator.wakeLock) {
-        wake = await navigator.wakeLock.request('screen');
-        wake.addEventListener('release', () => { wake = null; });
-      } else if (!on && wake) { await wake.release(); wake = null; }
-    } catch { wake = null; }
-  }
-  const keep = flag('keepAwake', 'Giữ màn hình luôn sáng', 'Tắt công tắc thì màn hình tự tắt như bình thường.');
-  if (!navigator.wakeLock) { keep.disabled = true; keep.parentElement.append(' (máy không hỗ trợ)'); }
-  document.addEventListener('visibilitychange', applyWake); applyWake();
-
-  head('Chức năng hiển thị');
+  // 4) Chức năng hiển thị
+  panel = sub('tabs', 'Chức năng hiển thị');
   const hidden = load('hiddenTabs', []);
   TABS.filter(t => t[0] !== 'tts').forEach(([id, , name]) => {
     const box = row(name), tab = nav.querySelector(`[data-id="${id}"]`);
@@ -274,12 +281,11 @@
       if (tab.hidden && tab.classList.contains('on')) show('tts');
     };
   });
-
-  head('Khác');
-  const act = (label, fn) => { const b = el('button', label, 'sbtn'); b.onclick = fn; panel.append(b); };
+  // 5) Sách đã nghe (chỉ sách PDF/ePub; báo, văn bản, trang web không lưu)
+  panel = sub('books', 'Sách đã nghe');
   const lst = el('div', '', 'blist'); panel.append(lst);
   renderListened = () => {
-    lst.replaceChildren(el('div', 'Sách đã nghe', 'bhead'));
+    lst.replaceChildren();
     const all = listened();
     if (!all.length) lst.append(el('small', 'Chưa có sách nào. Báo, văn bản và trang web không được lưu.', 'sver'));
     all.forEach(bk => {
@@ -293,16 +299,74 @@
       };
       r.append(info, del); lst.append(r);
     });
-    if (all.length) { const clr = el('button', 'Xóa tất cả sách đã nghe', 'sbtn'); clr.onclick = () => { if (!confirm('Xóa toàn bộ danh sách sách đã nghe?')) return; save('listenedBooks', []); Object.values(books).forEach(o => { o.at = -1; }); renderListened(); if (nav.querySelector('.on')?.dataset.id === 'file') show('file'); }; lst.append(clr); }
+    if (all.length) {
+      const clr = el('button', 'Xóa tất cả sách đã nghe', 'sbtn');
+      clr.onclick = () => { if (!confirm('Xóa toàn bộ danh sách sách đã nghe?')) return; save('listenedBooks', []); Object.values(books).forEach(o => { o.at = -1; }); renderListened(); if (nav.querySelector('.on')?.dataset.id === 'file') show('file'); };
+      lst.append(clr);
+    }
   };
   renderListened();
-  act('↩️ Khôi phục mặc định', () => {
+
+  // Giữ màn hình luôn sáng (Screen Wake Lock); bị nhả khi app ra nền nên xin lại khi quay về
+  let wake = null;
+  async function applyWake() {
+    let on = false; try { on = localStorage.getItem('keepAwake') === '1'; } catch {}
+    try {
+      if (on && !document.hidden && !wake && navigator.wakeLock) {
+        wake = await navigator.wakeLock.request('screen');
+        wake.addEventListener('release', () => { wake = null; });
+      } else if (!on && wake) { await wake.release(); wake = null; }
+    } catch { wake = null; }
+  }
+  document.addEventListener('visibilitychange', applyWake); applyWake();
+
+  // ----- Trang chính -----
+  const goSub = id => () => enterSub(id);
+  panel = group();
+  panel.append(item('🎙️', 'Giọng đọc', () => [selText('engineSelect'), selText('voiceSelect'), ($('rateSelect')?.value || '1.0') + 'x'].filter(Boolean).join(' · '), goSub('voice')));
+  panel.append(item('☁️', 'Giọng online', () => { const c = window.OnlineVoice?.config(); return c ? (c.provider === 'google' ? 'Google Cloud' : 'Azure Speech') + ' · ' + c.voice.replace('vi-VN-', '') : 'Tắt'; }, goSub('online')));
+  panel = group();
+  panel.append(item('▶️', 'Phát âm thanh', () => { const f = [localStorage.getItem('prerender') === '1' && 'Tạo trước', localStorage.getItem('longChunks') === '1' && 'Đoạn dài'].filter(Boolean); return f.length ? f.join(' · ') : 'Mặc định'; }, goSub('play')));
+  const keep = flag('keepAwake', 'Giữ màn hình luôn sáng', 'Tắt thì màn hình tự tắt như bình thường.', '📱');
+  if (!navigator.wakeLock) { keep.disabled = true; keep.closest('label').querySelector('small').textContent = 'Máy không hỗ trợ.'; }
+  panel = group();
+  panel.append(item('🧩', 'Chức năng hiển thị', () => ((nav.querySelectorAll('button:not([hidden])') || []).length) + ' tab', goSub('tabs')));
+  panel.append(item('🔖', 'Sách đã nghe', () => listened().length + ' sách', goSub('books')));
+  panel = group();
+  panel.append(item('🔄', 'Khôi phục mặc định', null, () => {
     if (!confirm('Đưa các cài đặt về mặc định?')) return;
     try { ['longChunks', 'prerender', 'keepAwake', 'hiddenTabs', 'kind'].forEach(k => localStorage.removeItem(k)); } catch {}
     Object.entries(boxes).forEach(([k, box]) => { box.checked = k.startsWith('tab:'); box.onchange(); });
     for (const id of ['rateSelect', 'pitchSelect']) { const sel = $(id); if (sel) { sel.value = '1.0'; sel.dispatchEvent(new Event('change', { bubbles: true })); } }
+    refreshSums();
+  }));
+  panel.append(item('ℹ️', 'Phiên bản', () => '3.7.0 · cần Android 15 trở lên', 'plain'));
+
+  const refreshSums = () => sums.forEach(([sm, fn]) => { try { sm.textContent = fn(); } catch {} });
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    mainEl.querySelectorAll('.sxitem').forEach(i => { i.hidden = !!q && !(i.dataset.q + ' ' + i.textContent.toLowerCase()).includes(q); });
+    mainEl.querySelectorAll('.sxg').forEach(g => { g.hidden = ![...g.children].some(c => !c.hidden); });
+  };
+
+  // ----- Điều hướng: ← và nút Back của máy quay lại từng cấp -----
+  let level = 0; // 0 đóng, 1 trang chính, 2 trang con
+  const showPage = id => {
+    mainEl.hidden = !!id; search.hidden = !!id;
+    Object.entries(subs).forEach(([k, d]) => { d.hidden = k !== id; });
+    ttl.textContent = id ? subs[id].dataset.title : 'Cài đặt';
+    if (!id) refreshSums();
+    ov.scrollTop = 0;
+  };
+  function openSx() { if (level) return; history.pushState({ sx: 1 }, ''); level = 1; ov.hidden = false; search.value = ''; search.oninput(); showPage(null); }
+  function enterSub(id) { history.pushState({ sx: 2 }, ''); level = 2; showPage(id); }
+  back.onclick = () => history.back();
+  window.addEventListener('popstate', () => {
+    if (level === 2) { level = 1; showPage(null); }
+    else if (level === 1) { level = 0; ov.hidden = true; }
   });
-  panel.append(el('small', 'Phiên bản mã nguồn 3.6.1 · cần Android 15 trở lên', 'sver'));
+  document.addEventListener('click', e => { if (e.target.closest?.('#btnSettings')) { e.stopPropagation(); e.preventDefault(); openSx(); } }, true);
+
   const last = load('tab', 'tts');
   show(TABS.some(t => t[0] === last) && !hidden.includes(last) ? last : 'tts');
 })();

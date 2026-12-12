@@ -534,3 +534,10 @@ trên một máy/engine cụ thể:
 - Test: `node tests/online.test.js`.
 
 - **Lưu ý Kotlin 2.5.0:** trang tương thích của Kotlin ghi Gradle được hỗ trợ đầy đủ tối đa là **9.8.1**, trong khi script đặt 9.9.4 (vượt mức đã kiểm thử, thường chỉ có cảnh báo). Nếu build lỗi: đặt `GRADLE_VERSION = "9.8.1"` hoặc `KOTLIN_VERSION = "2.4.21"` ở đầu `scripts/patch_android.py`.
+
+## Trang cài đặt toàn màn hình (v3.7)
+
+- Bấm ⚙️ mở trang **Cài đặt** kiểu Google/Claude: ô tìm kiếm, các nhóm bo góc, mỗi dòng có biểu tượng, tên mục và giá trị đang chọn.
+- Dòng có › mở **trang con** (← hoặc nút Back của máy quay lại từng cấp): Giọng đọc (bộ đọc, giọng, tốc độ, cao độ: các ô chọn cũ được dời vào, không viết lại), Giọng online, Phát âm thanh, Chức năng hiển thị, Sách đã nghe.
+- "Giữ màn hình luôn sáng" bật/tắt ngay trên dòng; đổi là áp dụng luôn, không có nút Lưu.
+- Bảng nổi cũ `#settingsPanel` vẫn còn trong HTML nhưng rỗng và không còn mở.
