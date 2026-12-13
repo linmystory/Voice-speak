@@ -725,6 +725,9 @@
     return true;
   }
 
+  // Nhớ lựa chọn của người dùng giữa các lần mở app: bộ đọc, giọng (theo từng bộ đọc), tốc độ, cao độ.
+  const prefGet = (k) => { try { return localStorage.getItem('pref_' + k); } catch (e) { return null; } };
+  const prefSet = (k, v) => { try { localStorage.setItem('pref_' + k, v); } catch (e) { /* bỏ qua */ } };
   function populateVoiceSelect(engineName) {
     const voices = voicesByEngine[engineName] || [];
     // Ưu tiên giọng tiếng Việt lên đầu danh sách
@@ -745,7 +748,16 @@
       opt.textContent = flag + v.name + ' (' + v.lang + ')' + (v.network === true ? ' ☁ cần mạng' : '');
       voiceSelect.appendChild(opt);
     });
+    const savedVoice = prefGet('voice:' + engineName);
+    if (savedVoice && [...voiceSelect.options].some((o) => o.value === savedVoice)) voiceSelect.value = savedVoice;
   }
+  engineSelect.addEventListener('change', () => prefSet('engine', engineSelect.value));
+  voiceSelect.addEventListener('change', () => prefSet('voice:' + engineSelect.value, voiceSelect.value));
+  [['rate', rateSelect], ['pitch', pitchSelect]].forEach(([k, sel]) => {
+    const v = prefGet(k);
+    if (v && [...sel.options].some((o) => o.value === v)) sel.value = v;
+    sel.addEventListener('change', () => prefSet(k, sel.value));
+  });
 
   engineSelect.addEventListener('change', async () => {
     const engineKey = engineSelect.value;
@@ -1479,7 +1491,8 @@
         engineSelect.appendChild(opt);
       });
 
-      const firstEngineKey = engineKeys[0];
+      const savedEngine = prefGet('engine');
+      const firstEngineKey = (savedEngine && voicesByEngine[savedEngine]) ? savedEngine : engineKeys[0];
       engineSelect.value = firstEngineKey;
       populateVoiceSelect(firstEngineKey);
 

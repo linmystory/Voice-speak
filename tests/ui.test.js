@@ -138,6 +138,7 @@ async function boot(opts) {
     url: 'https://localhost/',
     virtualConsole: vc,
     beforeParse(window) {
+      if (opts.storage) Object.entries(opts.storage).forEach(([k, v]) => window.localStorage.setItem(k, v));
       // ghi lại độ trễ mọi setTimeout (để kiểm tra thời lượng thông báo)
       const realSetTimeout = window.setTimeout.bind(window);
       window.setTimeout = function (fn, ms) {
@@ -253,6 +254,41 @@ async function main() {
     const p = await boot({ capacitor: true, webVoices: WEB_VOICES() });
     await ready(p);
     eq(p.$('engineSelect').value, 'com.google.android.tts', 'bộ đọc đang chọn');
+    p.close();
+  });
+
+  await test('Nhớ lựa chọn: mở lại app vẫn dùng bộ đọc, giọng, tốc độ, cao độ đã chọn', async () => {
+    const p = await boot({ capacitor: true, webVoices: null, storage: { pref_engine: 'com.samsung.SMT', 'pref_voice:com.samsung.SMT': 'vi-VN-SMTl05', pref_rate: '1.5', pref_pitch: '1.25' } });
+    await ready(p);
+    eq(p.$('engineSelect').value, 'com.samsung.SMT', 'bộ đọc đã lưu');
+    eq(p.$('voiceSelect').value, 'vi-VN-SMTl05', 'giọng đã lưu');
+    eq(p.$('rateSelect').value, '1.5', 'tốc độ đã lưu');
+    eq(p.$('pitchSelect').value, '1.25', 'cao độ đã lưu');
+    assert(p.plugin.state.calls.some((c) => c[0] === 'setEngine' && c[1].engineName === 'com.samsung.SMT'), 'phải chuyển plugin sang bộ đọc đã lưu');
+    p.close();
+  });
+
+  await test('Bộ đọc đã lưu không còn trên máy: rơi về bộ đọc mặc định, không lỗi', async () => {
+    const p = await boot({ capacitor: true, webVoices: null, storage: { pref_engine: 'com.cai.da.go', pref_rate: '9.9' } });
+    await ready(p);
+    eq(p.$('engineSelect').value, 'com.google.android.tts', 'bộ đọc mặc định');
+    eq(p.$('rateSelect').value, '1.0', 'tốc độ giá trị lạ bị bỏ qua');
+    assert(p.errors.length === 0, 'không được có lỗi script: ' + p.errors.join('; '));
+    p.close();
+  });
+
+  await test('Đổi bộ đọc, giọng, tốc độ, cao độ thì được lưu lại', async () => {
+    const p = await boot({ capacitor: true, webVoices: null });
+    await ready(p);
+    const ls = p.window.localStorage;
+    p.$('engineSelect').value = 'com.samsung.SMT'; p.$('engineSelect').dispatchEvent(new p.window.Event('change'));
+    p.$('rateSelect').value = '2.0'; p.$('rateSelect').dispatchEvent(new p.window.Event('change'));
+    p.$('pitchSelect').value = '0.75'; p.$('pitchSelect').dispatchEvent(new p.window.Event('change'));
+    p.$('voiceSelect').dispatchEvent(new p.window.Event('change'));
+    eq(ls.getItem('pref_engine'), 'com.samsung.SMT', 'lưu bộ đọc');
+    eq(ls.getItem('pref_rate'), '2.0', 'lưu tốc độ');
+    eq(ls.getItem('pref_pitch'), '0.75', 'lưu cao độ');
+    assert(ls.getItem('pref_voice:com.samsung.SMT'), 'lưu giọng theo bộ đọc');
     p.close();
   });
 

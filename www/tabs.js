@@ -335,12 +335,12 @@
   panel = group();
   panel.append(item('🔄', 'Khôi phục mặc định', null, () => {
     if (!confirm('Đưa các cài đặt về mặc định?')) return;
-    try { ['longChunks', 'prerender', 'keepAwake', 'hiddenTabs', 'kind'].forEach(k => localStorage.removeItem(k)); } catch {}
+    try { ['longChunks', 'prerender', 'keepAwake', 'hiddenTabs', 'kind'].concat(Object.keys(localStorage).filter(k => k.startsWith('pref_'))).forEach(k => localStorage.removeItem(k)); } catch {}
     Object.entries(boxes).forEach(([k, box]) => { box.checked = k.startsWith('tab:'); box.onchange(); });
     for (const id of ['rateSelect', 'pitchSelect']) { const sel = $(id); if (sel) { sel.value = '1.0'; sel.dispatchEvent(new Event('change', { bubbles: true })); } }
     refreshSums();
   }));
-  panel.append(item('ℹ️', 'Phiên bản', () => '3.7.0 · cần Android 15 trở lên', 'plain'));
+  panel.append(item('ℹ️', 'Phiên bản', () => '3.7.1 · cần Android 15 trở lên', 'plain'));
 
   const refreshSums = () => sums.forEach(([sm, fn]) => { try { sm.textContent = fn(); } catch {} });
   search.oninput = () => {
@@ -358,13 +358,15 @@
     if (!id) refreshSums();
     ov.scrollTop = 0;
   };
-  function openSx() { if (level) return; history.pushState({ sx: 1 }, ''); level = 1; ov.hidden = false; search.value = ''; search.oninput(); showPage(null); }
-  function enterSub(id) { history.pushState({ sx: 2 }, ''); level = 2; showPage(id); }
-  back.onclick = () => history.back();
-  window.addEventListener('popstate', () => {
-    if (level === 2) { level = 1; showPage(null); }
-    else if (level === 1) { level = 0; ov.hidden = true; }
-  });
+  function openSx() { if (level) return; level = 1; ov.hidden = false; search.value = ''; search.oninput(); showPage(null); }
+  function enterSub(id) { level = 2; showPage(id); }
+  // Trả true nếu đã xử lý (đóng/quay lại một cấp). Nút ← trong app và nút Back của máy dùng chung hàm này.
+  const goBack = () => {
+    if (level === 2) { level = 1; showPage(null); return true; }
+    if (level === 1) { level = 0; ov.hidden = true; return true; }
+    return false;
+  };
+  back.onclick = goBack; window.__onBack = goBack;
   document.addEventListener('click', e => { if (e.target.closest?.('#btnSettings')) { e.stopPropagation(); e.preventDefault(); openSx(); } }, true);
 
   const last = load('tab', 'tts');

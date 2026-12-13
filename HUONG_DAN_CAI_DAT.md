@@ -541,3 +541,8 @@ trên một máy/engine cụ thể:
 - Dòng có › mở **trang con** (← hoặc nút Back của máy quay lại từng cấp): Giọng đọc (bộ đọc, giọng, tốc độ, cao độ: các ô chọn cũ được dời vào, không viết lại), Giọng online, Phát âm thanh, Chức năng hiển thị, Sách đã nghe.
 - "Giữ màn hình luôn sáng" bật/tắt ngay trên dòng; đổi là áp dụng luôn, không có nút Lưu.
 - Bảng nổi cũ `#settingsPanel` vẫn còn trong HTML nhưng rỗng và không còn mở.
+
+## Nút Back và nhớ lựa chọn (v3.7.1)
+
+- Capacitor 9 không tự xử lý nút Back nên trước đây Back thoát luôn app. Nay `MainActivity.java` hỏi trang web trước (`window.__onBack`): đang ở trang con cài đặt thì về trang chính, ở trang chính thì đóng cài đặt, còn lại mới thoát app. Nút ← trong app dùng chung hàm này.
+- App nhớ **bộ đọc, giọng (theo từng bộ đọc), tốc độ, cao độ** giữa các lần mở (khóa `pref_*` trong bộ nhớ của app). Bộ đọc đã lưu mà máy không còn thì dùng bộ mặc định. "Khôi phục mặc định" xóa các lựa chọn này.

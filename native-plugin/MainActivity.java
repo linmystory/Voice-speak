@@ -8,6 +8,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import android.util.Log;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 // ============================================================================
@@ -64,5 +65,21 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareBox.class);
         if (savedInstanceState == null) capture(getIntent());
         super.onCreate(savedInstanceState);
+        // Nút Back của máy: hỏi trang web trước (window.__onBack trả true nếu đã tự xử lý, ví dụ đóng
+        // trang Cài đặt). Không xử lý thì thoát app như mặc định.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) { exitApp(); return; }
+                getBridge().getWebView().evaluateJavascript(
+                    "(function(){try{return !!(window.__onBack&&window.__onBack());}catch(e){return false;}})()",
+                    value -> { if (!"true".equals(value)) exitApp(); });
+            }
+
+            private void exitApp() {
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+            }
+        });
     }
 }
