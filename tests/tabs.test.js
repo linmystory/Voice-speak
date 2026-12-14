@@ -4,9 +4,15 @@ const { window: w } = new JSDOM(html, { url: 'https://localhost', runScripts: 'o
 const rss = '<rss><channel><item><title><![CDATA[Tin A & B]]></title><link>https://x.vn/a?x=1&y=2</link><pubDate>Fri, 13 Nov 2026 11:07:00 +07</pubDate></item></channel></rss>';
 const page = '<html><body><article><h1>Tin A</h1>' + '<p>Nội dung bài báo đủ dài để bộ lọc nhận ra, có dấu phẩy, có câu.</p>'.repeat(8) + '</article></body></html>';
 let captured = '', cleared = 0; w.TTSApp = { setText: t => { captured = t; }, clearText() { cleared++; } };
-w.Capacitor = { Plugins: { CapacitorHttp: { get: async ({ url }) => ({ status: 200, data: url.endsWith('.rss') ? (url.includes('tin-moi-nhat') ? '<?xml version="1.0"?><rss><channel></channel></rss>' : rss) : page }) } } };
+const wikiMock = url => {
+  const p = new URL(url).searchParams;
+  if (p.get('list') === 'search') return { status: 200, data: JSON.stringify({ query: { search: [{ title: 'Truyện thử', wordcount: 10, snippet: 'đoạn' }] } }) };
+  if (p.get('list') === 'allpages') return { status: 200, data: JSON.stringify({ query: { allpages: [{ title: 'Truyện thử/Chương 1' }] } }) };
+  return { status: 200, data: JSON.stringify({ parse: { text: '<p>Nội dung Wikisource.</p>' } }) };
+};
+w.Capacitor = { Plugins: { CapacitorHttp: { get: async ({ url }) => url.includes('vi.wikisource.org') ? wikiMock(url) : ({ status: 200, data: url.endsWith('.rss') ? (url.includes('tin-moi-nhat') ? '<?xml version="1.0"?><rss><channel></channel></rss>' : rss) : page }) } } };
 w.localStorage.setItem('listenedBooks', JSON.stringify([{ name: 'a.pdf', kind: 'pdf', at: 2, title: 'Chương III', total: 15, time: 1 }]));
-w.eval(fs.readFileSync('www/Readability.js', 'utf8')); w.eval(fs.readFileSync('www/tabs.js', 'utf8'));
+['Readability.js', 'docs.js', 'wikisource.js', 'tabs.js'].forEach(f => w.eval(fs.readFileSync('www/' + f, 'utf8')));
 const d = w.document, tick = () => new Promise(r => setTimeout(r, 100));
 (async () => {
   assert.deepStrictEqual([...d.querySelectorAll('.tabs button')].map(b => b.dataset.id), ['news', 'file', 'tts', 'web']);
@@ -25,6 +31,16 @@ const d = w.document, tick = () => new Promise(r => setTimeout(r, 100));
   d.querySelector('[data-id=news]').click(); await tick();
   assert.deepStrictEqual(errors, []);
   d.querySelector('[data-id=tts]').click(); assert(cleared >= 1, 'về tab Giọng nói phải bỏ nguồn văn bản ngoài');
+  // Sách & truyện: Thư viện mở (Wikisource)
+  d.querySelector('[data-id=file]').click(); await tick();
+  const kindSel = d.querySelector('.pane select'); kindSel.value = 'wiki'; kindSel.dispatchEvent(new w.Event('change')); await tick();
+  assert.strictEqual(d.querySelector('[data-id=file]').textContent.includes('Sách & truyện'), true, 'tab đã đổi tên');
+  const wq = d.querySelector('.pane input[type=search]'); wq.value = 'thử'; [...d.querySelectorAll('.pane .sbtn')].find(b => b.textContent.includes('Tìm trên Wikisource')).click(); await tick();
+  d.querySelector('.pane .item').click(); await tick();
+  assert(d.querySelector('.pane').textContent.includes('Chương 1'), 'hiện mục lục');
+  captured = ''; d.querySelector('.pane .item').click(); await tick(); await tick();
+  assert(captured.includes('Nội dung Wikisource.'), 'chương được tải và gửi sang bộ đọc');
+  d.querySelector('[data-id=tts]').click();
   w.confirm = () => true;
   assert.strictEqual(w.localStorage.getItem('readLinks'), null, 'báo đã đọc không được lưu');
   // Trang cài đặt toàn màn hình

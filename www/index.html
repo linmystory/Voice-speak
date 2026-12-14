@@ -839,7 +839,6 @@
       statusText.textContent = 'Sẵn sàng';
       return;
     }
-    const shown = Math.min(queueIndex + 1, speechQueue.length);
     statusText.textContent = (isSpeaking ? 'Đang đọc' : 'Đã dừng');
   }
 
@@ -1647,6 +1646,7 @@
 <script src="jszip.min.js"></script>
 <script src="docs.js"></script>
 <script src="online.js"></script>
+<script src="wikisource.js"></script>
 <script src="tabs.js"></script>
 </body>
 </html>

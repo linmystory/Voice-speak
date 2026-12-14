@@ -27,6 +27,58 @@ public final class AudioLogicTests {
         void run() throws Exception;
     }
 
+    // ---- Đo độ đều nhịp: tín hiệu giống tiếng nói (âm tiết lặp mỗi periodMs) -> khoảng cách giữa các đỉnh ----
+    private static short[] syllables(int rate, double seconds, double periodMs) {
+        int n = (int) (seconds * rate);
+        short[] s = new short[n];
+        double start = 0.05;
+        while (start < seconds - 0.2) {
+            double len = periodMs / 1000.0 * 0.65;
+            int from = (int) (start * rate);
+            int to = Math.min(n, (int) ((start + len) * rate));
+            for (int i = from; i < to; i++) {
+                double x = (i / (double) rate - start) / len;
+                double env = Math.sin(Math.PI * x);
+                s[i] = (short) (9000 * env * env * Math.sin(2 * Math.PI * 150 * i / rate)
+                        + 3000 * env * Math.sin(2 * Math.PI * 1200 * i / rate));
+            }
+            start += periodMs / 1000.0;
+        }
+        return s;
+    }
+
+    // Đo theo ĐIỂM BẮT ĐẦU từng âm tiết (không đo theo đỉnh: khi làm chậm, đường bao âm lượng có thể gợn
+    // thành 2 đỉnh trong cùng một âm tiết, làm phép đo đỉnh báo lệch dù nhịp thật vẫn đều).
+    private static java.util.List<Double> peakGapsSeconds(short[] s, int rate) {
+        int win = rate / 200;
+        java.util.List<Double> e = new java.util.ArrayList<>();
+        double max = 0;
+        for (int i = 0; i + win < s.length; i += win) {
+            double a = 0;
+            for (int j = 0; j < win; j++) {
+                a += (double) s[i + j] * s[i + j];
+            }
+            double v = Math.sqrt(a / win);
+            e.add(v);
+            max = Math.max(max, v);
+        }
+        java.util.List<Integer> onsets = new java.util.ArrayList<>();
+        boolean quiet = true;
+        for (int i = 0; i < e.size(); i++) {
+            if (quiet && e.get(i) > max * 0.15) {
+                onsets.add(i);
+                quiet = false;
+            } else if (!quiet && e.get(i) < max * 0.03 && i - onsets.get(onsets.size() - 1) > 3) {
+                quiet = true;
+            }
+        }
+        java.util.List<Double> gaps = new java.util.ArrayList<>();
+        for (int i = 1; i < onsets.size(); i++) {
+            gaps.add((onsets.get(i) - onsets.get(i - 1)) * 0.005);
+        }
+        return gaps;
+    }
+
     private static void test(String name, Body body) {
         try {
             body.run();
@@ -458,6 +510,32 @@ public final class AudioLogicTests {
             near(s.length / 4.0, fast.length, 2, "kẹp trên = 4x");
             short[] slow = SoftwareSpeed.stretchPcm16(s, 1, 16000, 0.001);
             near(s.length / 0.25, slow.length, 2, "kẹp dưới = 0.25x");
+        });
+
+        test("stretchPcm16: nhịp ĐỀU sau khi đổi tốc độ (không lúc nhanh lúc chậm) ở mọi mức 0.5x-2.0x", () -> {
+            int[] rates = {16000, 22050, 24000};
+            double[] speeds = {0.5, 0.75, 1.25, 1.5, 1.75, 2.0};
+            double[] seconds = {1.5, 4.0, 12.0};
+            double period = 220;
+            for (int rate : rates) {
+                for (double speed : speeds) {
+                    for (double sec : seconds) {
+                        short[] out = SoftwareSpeed.stretchPcm16(syllables(rate, sec, period), 1, rate, speed);
+                        java.util.List<Double> g = peakGapsSeconds(out, rate);
+                        check(g.size() >= 2, "quá ít nhịp để đo: " + rate + "Hz x" + speed + " " + sec + "s");
+                        double mean = 0;
+                        for (double x : g) mean += x;
+                        mean /= g.size();
+                        double var = 0;
+                        for (double x : g) var += (x - mean) * (x - mean);
+                        double spread = Math.sqrt(var / g.size()) / mean;
+                        double expected = period / 1000.0 / speed;
+                        double bias = Math.abs(mean - expected) / expected;
+                        check(spread < 0.05, String.format("nhịp không đều (%.1f%%) ở %dHz x%.2f %.1fs", spread * 100, rate, speed, sec));
+                        check(bias < 0.03, String.format("tốc độ trung bình lệch %.1f%% ở %dHz x%.2f %.1fs", bias * 100, rate, speed, sec));
+                    }
+                }
+            }
         });
 
         test("stretchPcm16: lặng hoàn toàn -> vẫn lặng hoàn toàn (không sinh tạp âm)", () -> {

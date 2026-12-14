@@ -546,3 +546,24 @@ trên một máy/engine cụ thể:
 
 - Capacitor 9 không tự xử lý nút Back nên trước đây Back thoát luôn app. Nay `MainActivity.java` hỏi trang web trước (`window.__onBack`): đang ở trang con cài đặt thì về trang chính, ở trang chính thì đóng cài đặt, còn lại mới thoát app. Nút ← trong app dùng chung hàm này.
 - App nhớ **bộ đọc, giọng (theo từng bộ đọc), tốc độ, cao độ** giữa các lần mở (khóa `pref_*` trong bộ nhớ của app). Bộ đọc đã lưu mà máy không còn thì dùng bộ mặc định. "Khôi phục mặc định" xóa các lựa chọn này.
+
+## Kiểm tra trước khi giao (v3.7.2)
+
+Đã chạy được trên máy phát triển (JDK 21.0.13, kotlinc 2.5.0, biên dịch với **android.jar API 37** (Android 17), chạy thử với API 33, org.json thật; đặt `ANDROID_JAR` để biên dịch và `RUNTIME_ANDROID_JAR` để chạy):
+- `tests/run-java-tests.sh`: 25 test âm thanh Java đạt (`-Xlint:all -Werror`).
+- `tests/run-plugin-logic-tests.sh`: biên dịch **Kotlin 2.5.0 với -Werror** (TtsFileSaverPlugin, TtsKeepAliveService, OnlineTts) và `MainActivity.java` (bản stub), 25 test logic đạt, gồm kiểm tra cấu hình giọng online.
+- ESLint (không lỗi) cho `tabs.js`, `docs.js`, `online.js` và script trong `index.html`; pyflakes cho `scripts/*.py`.
+- Chưa thể chạy Gradle thật (cần Android SDK/Gradle tải từ máy chủ không truy cập được ở đây).
+
+## Kiểm tra độ đều tốc độ đọc (v3.7.4)
+
+- `tests/AudioLogicTests.java` có test **nhịp đều sau khi đổi tốc độ**: tín hiệu giả giống tiếng nói được kéo giãn ở 0.5x, 0.75x, 1.25x, 1.5x, 1.75x, 2.0x với 16/22,05/24 kHz và độ dài 1,5/4/12 giây; đo khoảng cách giữa các điểm bắt đầu âm tiết. Kết quả: lệch tốc độ trung bình < 3%, độ dao động giữa các nhịp < 5% (thực đo tối đa 1,4%).
+- Đo theo **điểm bắt đầu âm tiết**, không đo theo đỉnh âm lượng: khi làm chậm, đường bao âm lượng có thể gợn thành 2 đỉnh trong một âm tiết nên phép đo đỉnh báo lệch giả.
+
+## Sách & truyện, Thư viện mở (v3.8)
+
+- Tab **Sách & truyện** (trước là PDF/ePub) có 4 loại: Sách PDF, Sách ePub, **Truyện .txt/.docx**, **Thư viện mở (Wikisource)**.
+- **.txt/.docx**: tự nhận tiêu đề chương ("Chương 1", "Hồi", "Quyển"…), tự chuyển font VNI cũ sang Unicode, tự nhận UTF-8 / UTF-16 / Windows-1258; .docx đọc từ `word/document.xml`.
+- **Thư viện mở**: tìm trên Wikisource tiếng Việt qua API MediaWiki chính thức (`vi.wikisource.org/w/api.php`), xem mục lục (các trang con "Tên/…", sắp xếp theo số), bấm chương để tải rồi đọc. Nội dung mở (CC-BY-SA / phạm vi công cộng); app ghi nguồn trong dòng trạng thái. Mục lục lấy tối đa 500 trang con. Chương chưa lưu offline.
+- Chương đã nghe của cả 4 loại hiện trong Cài đặt → Sách đã nghe.
+- Test: `node tests/wikisource.test.js`, `node tests/docs.test.js`.

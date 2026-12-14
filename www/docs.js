@@ -85,6 +85,40 @@
     return parts(chapters);
   }
 
-  const api = { pdf, epub, fromVni, isVni };
+  // Truyện .txt: tự nhận biết tiêu đề chương, chuyển font VNI cũ, chia phần vừa ô đọc.
+  const HEAD_TXT = /^(chương|chuong|chapter|hồi|quyển|phần|tập)\s+[\p{L}\d]+/iu;
+  function txt(text) {
+    text = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    if (isVni(text)) text = fromVni(text);
+    const chapters = [{ title: 'Mở đầu', text: '' }];
+    for (const raw of text.split('\n')) {
+      const line = raw.replace(/[ \t]+/g, ' ').trim();
+      if (line && line.length <= 80 && HEAD_TXT.test(line)) chapters.push({ title: line, text: '' });
+      chapters[chapters.length - 1].text += line + '\n';
+    }
+    const out = parts(chapters.map(c => ({ title: c.title, text: c.text.replace(/\n{3,}/g, '\n\n').trim().normalize('NFC') })));
+    if (!out.length) throw new Error('Tệp không có chữ để đọc.');
+    if (out.length > 1 && out[0].title.startsWith('Mở đầu') && !/^(chương|chuong|chapter|hồi|quyển|phần|tập)/i.test(out[1].title)) out.forEach((p, i) => { p.title = 'Phần ' + (i + 1); });
+    return out;
+  }
+  async function docx(JSZip, data, Parser) {
+    const zip = await JSZip.loadAsync(data), f = zip.file('word/document.xml');
+    if (!f) throw new Error('Không phải tệp .docx hợp lệ.');
+    const xml = await f.async('string');
+    if (xml.length > 5e7) throw new Error('Tệp quá lớn.');
+    const doc = new Parser().parseFromString(xml, 'text/xml');
+    return txt([...doc.getElementsByTagNameNS('*', 'p')].map(p => [...p.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join('')).join('\n'));
+  }
+  // Giải mã byte của tệp .txt: BOM UTF-16, UTF-8, không được thì Windows-1258 (tiếng Việt cũ)
+  function decode(buf) {
+    const b = new Uint8Array(buf);
+    if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b);
+    if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b);
+    const u = new TextDecoder('utf-8').decode(b);
+    if ((u.match(/\uFFFD/g) || []).length > u.length / 500) { try { return new TextDecoder('windows-1258').decode(b); } catch { /* giữ bản UTF-8 */ } }
+    return u;
+  }
+
+  const api = { pdf, epub, txt, docx, decode, fromVni, isVni };
   if (typeof module !== 'undefined') module.exports = api; else window.Docs = api;
 })();

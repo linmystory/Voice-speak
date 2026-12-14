@@ -28,8 +28,11 @@ object OnlineTts {
         val voice = o.optString("voice")
         val region = o.optString("region").ifBlank { "southeastasia" }
         if ((provider != "google" && provider != "azure") || key.isBlank() || voice.isBlank()) return null
+        val lang = o.optString("lang").ifBlank { "vi-VN" }
         if (!Regex("^[a-z0-9]+$").matches(region)) return null // chỉ chữ thường/số: tránh chèn vào tên miền
-        return Config(provider, key.trim(), region, voice, o.optString("lang").ifBlank { "vi-VN" })
+        if (!Regex("^[A-Za-z0-9_.-]{1,80}$").matches(voice)) return null // tên giọng đi vào SSML
+        if (!Regex("^[a-z]{2,3}-[A-Z]{2}$").matches(lang)) return null
+        return Config(provider, key.trim(), region, voice, lang)
     }
 
     fun synthesizeToWav(cfg: Config, text: String, out: File) {

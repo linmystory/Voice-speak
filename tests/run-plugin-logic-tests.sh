@@ -6,14 +6,16 @@
 #
 # Yêu cầu:
 #   - JDK 21
-#   - kotlinc 2.4.x           (https://github.com/JetBrains/kotlin/releases)
+#   - kotlinc 2.5.x           (https://github.com/JetBrains/kotlin/releases)
 #   - android.jar API >= 29   (ví dụ $ANDROID_HOME/platforms/android-36/android.jar)
 #   - org.json THẬT           (android.jar chỉ chứa stub ném "Stub!"; Ubuntu: apt install libandroid-json-org-java)
 #   - đã chạy `npm ci`        (để lấy mã Java thật của Capacitor trong node_modules)
 #
 # Biến môi trường:
 #   KOTLINC=/đường/dẫn/kotlinc        (mặc định: kotlinc trong PATH)
-#   ANDROID_JAR=/đường/dẫn/android.jar
+#   ANDROID_JAR=/đường/dẫn/android.jar            (dùng để BIÊN DỊCH, nên là API mới nhất, ví dụ 37)
+#   RUNTIME_ANDROID_JAR=/đường/dẫn/android.jar    (tùy chọn: để CHẠY test; android.jar kiểu "không có mã" của một số nguồn
+#                                                   không nạp được vào JVM, khi đó dùng bản stub-throw như API 33)
 #   ORG_JSON_JAR=/usr/share/java/json-android.jar
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -43,7 +45,7 @@ javac --release 21 -Xlint:all -encoding UTF-8 -d "$WORK/java" -cp "$ANDROID_JAR:
 
 echo "== 3/5 kotlinc -Werror: TtsFileSaverPlugin + TtsKeepAliveService =="
 "$KOTLINC" -jvm-target 21 -Werror -cp "$ANDROID_JAR:$STUBS:$WORK/java" -d "$WORK/kt" \
-  native-plugin/TtsFileSaverPlugin.kt native-plugin/TtsKeepAliveService.kt
+  native-plugin/TtsFileSaverPlugin.kt native-plugin/TtsKeepAliveService.kt native-plugin/OnlineTts.kt
 javac --release 21 -encoding UTF-8 -d "$WORK/kt" -cp "$ANDROID_JAR:$STUBS:$WORK/java:$WORK/kt" native-plugin/MainActivity.java
 
 echo "== 4/5 Biên dịch test (lớp giả cho android.util.Log / Voice) =="
@@ -53,5 +55,5 @@ javac --release 21 -encoding UTF-8 -d "$WORK/shadow" $(find tests/shadow -name '
 echo "== 5/5 Chạy test =="
 # Thứ tự classpath quan trọng: lớp giả và org.json thật phải đứng TRƯỚC android.jar để che stub.
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 \
-  -cp "$WORK/shadow:$ORG_JSON_JAR:$WORK/ktest:$WORK/kt:$WORK/java:$STUBS:$ANDROID_JAR:$KOTLIN_STDLIB" \
+  -cp "$WORK/shadow:$ORG_JSON_JAR:$WORK/ktest:$WORK/kt:$WORK/java:$STUBS:${RUNTIME_ANDROID_JAR:-$ANDROID_JAR}:$KOTLIN_STDLIB" \
   com.docdoc.app.PluginLogicTestsKt

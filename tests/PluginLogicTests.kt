@@ -276,6 +276,26 @@ fun main() {
         eq("vi-VN", (callPrivate("parseLocale", "!!!") as Locale).toLanguageTag(), "rác")
     }
 
+    println("== giọng online (OnlineTts.fromJson) ==")
+    fun cfg(json: String) = OnlineTts.fromJson(org.json.JSONObject(json))
+    test("fromJson hợp lệ: Google và Azure giữ đủ trường, cắt khoảng trắng của khóa") {
+        val g = cfg("""{"provider":"google","key":" K1 ","voice":"vi-VN-Chirp3-HD-Kore"}""")
+        check(g != null && g.key == "K1" && g.lang == "vi-VN" && g.region == "southeastasia", "google")
+        val a = cfg("""{"provider":"azure","key":"K2","region":"eastus","voice":"vi-VN-HoaiMyNeural","lang":"vi-VN"}""")
+        check(a != null && a.region == "eastus" && a.voice == "vi-VN-HoaiMyNeural", "azure")
+    }
+    test("fromJson từ chối: thiếu khóa/giọng, nhà cung cấp lạ, null") {
+        check(cfg("""{"provider":"google","voice":"v"}""") == null, "thiếu khóa")
+        check(cfg("""{"provider":"google","key":"k"}""") == null, "thiếu giọng")
+        check(cfg("""{"provider":"off","key":"k","voice":"v"}""") == null, "nhà cung cấp tắt")
+        check(OnlineTts.fromJson(null) == null, "null")
+    }
+    test("fromJson chặn vùng, tên giọng, ngôn ngữ có ký tự nguy hiểm (chèn vào tên miền/SSML)") {
+        check(cfg("""{"provider":"azure","key":"k","region":"evil.com/x","voice":"v"}""") == null, "vùng có dấu chấm")
+        check(cfg("""{"provider":"azure","key":"k","voice":"x'><break/>"}""") == null, "giọng có ký tự SSML")
+        check(cfg("""{"provider":"azure","key":"k","voice":"vi-VN-HoaiMyNeural","lang":"vi'-VN"}""") == null, "ngôn ngữ lạ")
+    }
+
     println()
     println("Kết quả: $passed đạt, $failed hỏng")
     exitProcess(if (failed > 0) 1 else 0)
