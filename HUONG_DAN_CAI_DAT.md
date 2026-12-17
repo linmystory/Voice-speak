@@ -567,3 +567,35 @@ trên một máy/engine cụ thể:
 - **Thư viện mở**: tìm trên Wikisource tiếng Việt qua API MediaWiki chính thức (`vi.wikisource.org/w/api.php`), xem mục lục (các trang con "Tên/…", sắp xếp theo số), bấm chương để tải rồi đọc. Nội dung mở (CC-BY-SA / phạm vi công cộng); app ghi nguồn trong dòng trạng thái. Mục lục lấy tối đa 500 trang con. Chương chưa lưu offline.
 - Chương đã nghe của cả 4 loại hiện trong Cài đặt → Sách đã nghe.
 - Test: `node tests/wikisource.test.js`, `node tests/docs.test.js`.
+
+## Gói "nghe truyện dài" (v3.9)
+
+- **Tự chuyển chương:** khi mở một chương của sách/truyện, app gom chương đó và các chương sau (tối đa 600.000 ký tự; Wikisource: 3 chương vì phải tải) vào **một hàng đợi** gửi xuống native, nên hết chương là tự sang chương kế kể cả khi tắt màn hình. Mỗi chương được tách đoạn riêng, không dính nhau. `window.TTSApp.setSegments(segs, callback)` báo chỉ số chương mỗi khi đọc sang chương mới.
+- **Nhớ đủ chương đã nghe:** mỗi sách lưu danh sách `heard`; chương đã nghe có dấu ✓, chương đang đọc được tô viền. Cài đặt → Sách đã nghe ghi "đã nghe N chương".
+- **50.000 ký tự:** ô nhập và cách chia chương sách (48.000). Nút Lưu âm thanh vẫn chỉ lưu văn bản đang mở; trên 25.000 ký tự thì hỏi xác nhận kèm dung lượng ước tính (khoảng 1 MB cho mỗi 300 ký tự).
+
+## Giọng online khi lưu, từ điển phát âm, nghe thử (v3.10)
+
+- **Lưu âm thanh bằng giọng online:** nếu đang bật Giọng online (⚙️ → Giọng online), nút Lưu âm thanh tạo từng đoạn bằng Google/Azure rồi ghép như cũ (vẫn chỉ lưu văn bản đang mở). Đoạn nào lỗi mạng/hết hạn mức thì đoạn đó dùng giọng máy; số ký tự được cộng vào bộ đếm. Tốc độ do app tự đổi theo thanh tốc độ.
+- **Từ điển phát âm:** ⚙️ → Từ điển phát âm. Mỗi mục "chữ trong văn bản" → "đọc thành", thay nguyên từ, không phân biệt hoa thường, tối đa 200 mục; áp dụng cho đọc, đọc nhiều chương và lưu âm thanh (khóa `pronDict`).
+- **Nghe thử giọng online:** nút trong trang Giọng online, đọc một câu mẫu bằng giọng đang chọn.
+- Chưa làm: mã hóa khóa API bằng Keystore (khóa vẫn lưu trong bộ nhớ riêng của app).
+
+## Bộ nhớ đệm âm thanh giọng online (v3.11)
+
+- Trước khi gọi Google/Azure cho một đoạn, app **gộp khoảng trắng thừa** (về một dấu cách, chuẩn hóa Unicode NFC) rồi tạo khóa **SHA-256** từ: phiên bản khóa, nhà cung cấp, ngôn ngữ, tên giọng, tốc độ và cao độ gửi lên dịch vụ (hiện cố định 1.0 và 0), định dạng tệp (WAV PCM 16-bit 24 kHz) và nội dung đoạn đã chuẩn hóa.
+- Có tệp `<khóa>.wav` hợp lệ (đúng đầu RIFF/WAVE, lớn hơn 44 byte) thì **dùng lại ngay, không gọi API** và không tính vào hạn mức ký tự; chưa có thì gọi API, lưu tệp (ghi tạm `.part` rồi đổi tên nên không bao giờ có tệp dở) rồi phát. Chỉ dùng lại khi khớp đúng nguyên văn đoạn và cùng giọng; đổi một chữ, một dấu câu, giọng hoặc ngôn ngữ là khóa khác.
+- **Tốc độ phát** do app kéo giãn bằng phần mềm SAU bộ nhớ đệm nên không nằm trong khóa: nghe lại ở tốc độ khác vẫn dùng chung tệp. Giọng máy dự phòng không được lưu vào bộ nhớ đệm.
+- Lưu bền trong thư mục riêng của app (`files/online_tts_cache`). Vượt giới hạn (⚙️ → Giọng online: 100 MB, 200 MB mặc định, 500 MB, 1 GB) thì xóa tệp **dùng lâu nhất** trước, cho tới khi còn khoảng 90% giới hạn; tệp tạm quá 10 phút và tệp hỏng cũng bị dọn. Nút **Xóa bộ nhớ đệm** xóa hết.
+- Bộ đếm ký tự trong ⚙️ nay chỉ cộng khi **thực sự gọi dịch vụ**.
+- Kiểm thử: `tests/PluginLogicTests.kt` (khóa, dùng lại, tệp hỏng, dọn theo giới hạn), `node tests/online.test.js`.
+
+## Thư viện mở nâng cao, Gutenberg, khóa API an toàn (v4.0)
+
+- **Tìm theo tác giả (Wikisource):** chọn "Tìm theo tên tác giả"; app hỏi API để biết mã không gian tên "Tác giả" rồi tìm; chọn tác giả sẽ liệt kê các tác phẩm mà trang tác giả liên kết tới (chỉ trang có thật ở không gian chính, không trùng).
+- **Tải về máy (offline):** nút "💾 Tải về máy" tải lần lượt mọi chương (nghỉ 0,3 giây giữa các chương, có nút Hủy) và lưu vào IndexedDB (`www/store.js`, có đường dự phòng bộ nhớ tạm). Truyện đã tải hiện ở "Đã tải về máy" ngay màn tìm kiếm, mở được khi không có mạng, xóa bằng ✕ hoặc nút "Xóa bản đã tải". Dùng chung cho Wikisource và Gutenberg.
+- **Project Gutenberg:** tìm qua Gutendex (`gutendex.com`, không cần khóa), lọc theo ngôn ngữ, chỉ hiện sách có ePub https; app tải ePub nhị phân qua CapacitorHttp (`responseType: 'blob'`, base64), đọc bằng phần ePub có sẵn và **bỏ phần giấy phép** của Gutenberg (cắt từ dấu `*** END OF …`).
+- **Giọng theo ngôn ngữ sách:** sách tiếng Anh tự chọn một giọng tiếng Anh đã cài của bộ đọc hiện tại; không có thì báo và không đọc (tránh đọc tiếng Anh bằng giọng Việt). Mở nguồn khác thì app trả lại giọng bạn đã chọn.
+- **Khóa API được mã hóa:** `native-plugin/SecureStore.kt` dùng AES-256-GCM với khóa trong Android Keystore; khóa API (Google/Azure) lưu mã hóa trong SharedPreferences riêng, **không còn nằm trong localStorage**. Khóa cũ dạng chữ thường tự chuyển sang kho an toàn rồi xóa bản cũ. Keystore lỗi thì dùng lại cách cũ.
+- Chưa làm: đọc PDF scan (OCR) và nhà cung cấp Viettel AI/Vbee (xem ghi chú cuối báo cáo).
+- Test mới: `node tests/store.test.js`, `node tests/gutenberg.test.js`; `tests/PluginLogicTests.kt` có kiểm tra SecureStore.

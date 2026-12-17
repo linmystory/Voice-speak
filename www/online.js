@@ -3,15 +3,46 @@
 (() => {
   const KEY = 'onlineCfg';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
-  const save = c => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch {} };
+  // Khóa API: có plugin native thì lưu MÃ HÓA bằng Android Keystore (secureSet/secureGet), không ghi vào localStorage.
+  // Không có (chạy trên web) hoặc Keystore lỗi thì dùng localStorage như trước.
+  const secure = () => { const p = window.Capacitor?.Plugins?.TtsFileSaver; return p?.secureSet && p?.secureGet ? p : null; };
+  const mem = {}, plain = {};
+  const getKey = p => mem[p] ?? load()[p]?.key ?? '';
+  const save = c => {
+    try {
+      const copy = JSON.parse(JSON.stringify(c));
+      if (secure()) ['google', 'azure'].forEach(p => { if (copy[p] && mem[p] && !plain[p]) delete copy[p].key; });
+      localStorage.setItem(KEY, JSON.stringify(copy));
+    } catch {}
+  };
+  function setKey(c, p, v) {
+    mem[p] = v; c[p] = c[p] || {};
+    const sec = secure();
+    if (!sec) { c[p].key = v; save(c); return Promise.resolve(); }
+    plain[p] = false;
+    return sec.secureSet({ name: 'key_' + p, value: v }).then(() => { delete c[p].key; save(c); }).catch(() => { plain[p] = true; c[p].key = v; save(c); });
+  }
+  // Khởi động: nạp khóa đã mã hóa vào bộ nhớ; khóa cũ còn nằm dạng chữ thường thì chuyển sang Keystore rồi xóa bản cũ
+  const ready = (async () => {
+    const sec = secure(); if (!sec) return;
+    const c0 = load(); let dirty = false;
+    for (const p of ['google', 'azure']) {
+      try { const r = await sec.secureGet({ name: 'key_' + p }); if (r?.value) mem[p] = r.value; } catch { /* Keystore lỗi: dùng bản cũ */ }
+      const old = c0[p]?.key;
+      if (!old) continue;
+      if (mem[p]) { delete c0[p].key; dirty = true; continue; }
+      try { await sec.secureSet({ name: 'key_' + p, value: old }); mem[p] = old; delete c0[p].key; dirty = true; } catch { plain[p] = true; }
+    }
+    if (dirty) save(c0);
+  })();
   const month = () => new Date().toISOString().slice(0, 7);
   const NAMES = { google: 'Google Cloud', azure: 'Azure Speech' };
   const FREE = { google: 'Google: Chirp 3 HD miễn phí 1 triệu ký tự/tháng, WaveNet và Standard 4 triệu.', azure: 'Azure: gói F0 có hạn mức miễn phí hằng tháng (khoảng 0,5 triệu ký tự).' };
 
   function config() {
     const c = load(), p = c.provider, s = c[p];
-    if (!s || !s.key || !s.voice) return null;
-    return { provider: p, key: s.key, region: s.region || 'southeastasia', voice: s.voice, lang: 'vi-VN' };
+    if (!s || !getKey(p) || !s.voice) return null;
+    return { provider: p, key: getKey(p), region: s.region || 'southeastasia', voice: s.voice, lang: 'vi-VN', cacheMb: c.cacheMb || 200 };
   }
   function addChars(n) {
     const c = load(), u = c.usage?.month === month() ? c.usage : { month: month(), chars: 0 };
@@ -57,24 +88,47 @@
       (s?.voices || []).forEach(v => voice.append(new Option(v.label, v.id)));
       if (s?.voice) voice.value = s.voice;
     };
-    const show = () => { const s = cur(); key.value = s?.key || ''; region.value = s?.region || ''; fill(); info(); };
-    provider.value = c.provider || 'off'; show();
+    const show = () => { const s = cur(); key.value = provider.value === 'off' ? '' : getKey(provider.value); region.value = s?.region || ''; fill(); info(); };
+    provider.value = c.provider || 'off'; show(); ready.then(show);
     provider.onchange = () => { c.provider = provider.value; save(c); show(); };
-    key.onchange = () => { const s = cur(); if (s) { s.key = key.value.trim(); save(c); } };
+    key.onchange = () => { if (cur()) setKey(c, provider.value, key.value.trim()); };
     region.onchange = () => { const s = cur(); if (s) { s.region = region.value.trim().toLowerCase(); save(c); } };
     voice.onchange = () => { const s = cur(); if (s) { s.voice = voice.value; save(c); } };
     load_.onclick = async () => {
       const s = cur(); if (!s) return;
-      s.key = key.value.trim(); s.region = region.value.trim().toLowerCase();
+      setKey(c, provider.value, key.value.trim()); s.region = region.value.trim().toLowerCase();
       msg.textContent = 'Đang tải danh sách giọng…';
       try {
-        s.voices = await listVoices(provider.value, s);
+        s.voices = await listVoices(provider.value, { ...s, key: getKey(provider.value) });
         if (!s.voices.length) throw new Error('Không có giọng tiếng Việt nào.');
         if (!s.voices.some(v => v.id === s.voice)) s.voice = s.voices[0].id;
         save(c); fill(); info();
       } catch (e) { msg.textContent = e.message; }
     };
-    box.append(provider, key, region, load_, voice, msg); panel.append(box);
+    const test = el('button', 'Nghe thử giọng này', 'sbtn');
+    test.onclick = async () => {
+      if (!config()) { msg.textContent = 'Hãy nhập khóa và chọn giọng trước.'; return; }
+      const play = document.getElementById('btnSpeak');
+      if (play?.classList.contains('speaking')) { play.click(); await new Promise(r => setTimeout(r, 400)); }
+      window.TTSApp?.setText('Xin chào, đây là giọng đọc thử của bạn.'); play?.click();
+    };
+    const sync = () => { test.hidden = provider.value === 'off'; };
+    provider.addEventListener('change', sync); sync();
+    // Bộ nhớ đệm âm thanh: dùng lại đoạn đã tạo (cùng nguyên văn + cùng giọng) để khỏi gọi lại dịch vụ
+    const native = () => window.Capacitor?.Plugins?.TtsFileSaver;
+    const cacheLimit = el('select'), cacheInfo = el('small', '', 'sver'), cacheClear = el('button', 'Xóa bộ nhớ đệm giọng online', 'sbtn');
+    [100, 200, 500, 1000].forEach(mb => cacheLimit.append(new Option('Giới hạn bộ nhớ đệm: ' + (mb >= 1000 ? '1 GB' : mb + ' MB'), mb)));
+    cacheLimit.value = String(c.cacheMb || 200);
+    cacheLimit.onchange = () => { c.cacheMb = +cacheLimit.value; save(c); };
+    const refreshCache = async () => {
+      try {
+        const r = await native().onlineCacheInfo();
+        cacheInfo.textContent = `Bộ nhớ đệm: ${(r.bytes / 1048576).toFixed(1)} MB, ${r.files} đoạn. Đoạn đã tạo được dùng lại khi trùng nguyên văn và cùng giọng, không tốn hạn mức.`;
+      } catch { cacheInfo.textContent = 'Bộ nhớ đệm chỉ có trong app Android.'; }
+    };
+    cacheClear.onclick = async () => { try { await native().onlineCacheClear(); } catch { /* bỏ qua */ } refreshCache(); };
+    window.OnlineVoice.refreshCache = refreshCache; refreshCache();
+    box.append(provider, key, region, load_, voice, test, cacheLimit, cacheInfo, cacheClear, msg); panel.append(box);
   }
-  window.OnlineVoice = { config, addChars, mount, listVoices };
+  window.OnlineVoice = { config, addChars, mount, listVoices, refreshCache() {} };
 })();

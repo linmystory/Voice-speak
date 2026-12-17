@@ -13,10 +13,10 @@
   function parts(chapters) { // mỗi phần vừa ô văn bản
     return chapters.flatMap(({ title, text }) => {
       const out = [];
-      while (text.length > 24000) {
-        let cut = Math.max(text.lastIndexOf('\n', 24000), text.lastIndexOf('. ', 24000) + 1);
-        if (cut < 12000) cut = text.lastIndexOf(' ', 24000);
-        if (cut < 1) cut = 24000;
+      while (text.length > 48000) {
+        let cut = Math.max(text.lastIndexOf('\n', 48000), text.lastIndexOf('. ', 48000) + 1);
+        if (cut < 24000) cut = text.lastIndexOf(' ', 48000);
+        if (cut < 1) cut = 48000;
         out.push(text.slice(0, cut)); text = text.slice(cut).trim();
       }
       out.push(text);

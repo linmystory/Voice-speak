@@ -495,6 +495,50 @@ async function main() {
     p.close();
   });
 
+  await test('Từ điển phát âm: thay nguyên từ, không phân biệt hoa thường, không đụng chữ khác', async () => {
+    const p = await boot({ capacitor: true, webVoices: null, storage: { pronDict: JSON.stringify([['TP.HCM', 'Thành phố Hồ Chí Minh'], ['ts', 'Tiến sĩ']]) } });
+    await ready(p);
+    p.type('Tôi ở tp.hcm. Ts Nam gặp tôi, tsunami.');
+    p.$('btnSpeak').click();
+    await until(() => p.plugin.state.calls.some((c) => c[0] === 'speak'), 'speak được gọi');
+    const said = p.plugin.state.calls.find((c) => c[0] === 'speak')[1].chunks.join(' ');
+    assert(said.includes('Thành phố Hồ Chí Minh') && said.includes('Tiến sĩ Nam'), 'đã thay: ' + said);
+    assert(said.includes('tsunami'), 'không thay giữa chữ khác: ' + said);
+    p.close();
+  });
+
+  await test('Chọn giọng theo ngôn ngữ: đổi sang giọng tiếng Anh, báo false khi thiếu, restoreVoice trả giọng cũ', async () => {
+    const p = await boot({ capacitor: true, webVoices: null });
+    await ready(p);
+    const before = p.$('voiceSelect').value;
+    eq(p.window.TTSApp.useVoiceLang('vi'), true, 'đang là giọng Việt thì giữ nguyên');
+    eq(p.$('voiceSelect').value, before, 'không đổi giọng khi đã đúng ngôn ngữ');
+    eq(p.window.TTSApp.useVoiceLang('zz'), false, 'không có giọng ngôn ngữ lạ');
+    eq(p.window.TTSApp.useVoiceLang('en'), true, 'có giọng tiếng Anh');
+    assert(/^en/i.test(p.$('voiceSelect').selectedOptions[0].textContent) || p.$('voiceSelect').value !== before, 'đã đổi sang giọng khác');
+    p.window.TTSApp.restoreVoice();
+    eq(p.$('voiceSelect').value, before, 'trả về giọng đã chọn trước đó');
+    p.close();
+  });
+
+  await test('Nhiều chương trong MỘT hàng đợi: chương không bị gộp, tự báo khi sang chương kế, ô nhập giữ nguyên', async () => {
+    const p = await boot({ capacitor: true, webVoices: null });
+    await ready(p);
+    const seen = [];
+    p.type('chữ của tôi');
+    p.window.TTSApp.setSegments([{ title: 'A', text: 'Cuối chương một.' }, { title: 'B', text: 'Đầu chương hai.' }, { title: 'C', text: 'Chương ba.' }], (k) => seen.push(k));
+    p.$('btnSpeak').click();
+    await until(() => p.plugin.state.resolveSpeak, 'speak đang chờ');
+    const chunks = p.plugin.state.calls.find((c) => c[0] === 'speak')[1].chunks;
+    eq(JSON.stringify(chunks), JSON.stringify(['Cuối chương một.', 'Đầu chương hai.', 'Chương ba.']), 'mỗi chương tách đoạn riêng, không dính nhau');
+    p.plugin.state.listeners.speakProgress({ index: 0 });
+    p.plugin.state.listeners.speakProgress({ index: 1 });
+    p.plugin.state.listeners.speakProgress({ index: 2 });
+    eq(JSON.stringify(seen), JSON.stringify([0, 1, 2]), 'báo từng chương một lần');
+    eq(p.$('textInput').value, 'chữ của tôi', 'ô nhập của người dùng không bị đổi');
+    p.close();
+  });
+
   await test('Dừng từ BÊN NGOÀI (nút Dừng trên thông báo): hiện "Đã dừng (đoạn x / n)" và cho phép tiếp tục', async () => {
     const p = await boot({ capacitor: true, webVoices: null });
     await ready(p);

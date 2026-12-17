@@ -393,9 +393,9 @@
 
   <div class="card">
     <div class="card-title">📝 Văn bản cần đọc</div>
-    <textarea id="textInput" maxlength="25000" aria-label="Văn bản cần đọc" placeholder="Nhập hoặc dán văn bản vào đây (tối đa 25.000 ký tự)..."></textarea>
+    <textarea id="textInput" maxlength="50000" aria-label="Văn bản cần đọc" placeholder="Nhập hoặc dán văn bản vào đây (tối đa 25.000 ký tự)..."></textarea>
     <div class="textarea-footer">
-      <span id="charCount">0 / 25.000</span>
+      <span id="charCount">0 / 50.000</span>
       <button class="btn-clear-small" id="btnClearText">🗑 Xóa nhanh</button>
     </div>
   </div>
@@ -466,7 +466,7 @@
   const btnSettings = document.getElementById('btnSettings');
   const settingsPanel = document.getElementById('settingsPanel');
 
-  const MAX_CHARS = 25000;
+  const MAX_CHARS = 50000;
   // 180 = mặc định. Bật "Đoạn dài" trong cài đặt: ít lần gọi bộ đọc hơn (hợp bộ đọc online hay ngắt quãng).
   const chunkMaxLen = () => { try { return localStorage.getItem('longChunks') === '1' ? 600 : 180; } catch { return 180; } };
   const KEEPALIVE_MS = 4000;       // chu kỳ "đánh thức" chống bug Android tự treo sau ~15s
@@ -485,7 +485,33 @@
   // Văn bản đến từ tab Đọc báo / PDF-ePub / Trang web: đọc thẳng, KHÔNG ghi vào ô nhập của người dùng.
   let externalText = null;
   const currentText = () => (externalText !== null ? externalText : textInput.value);
-  window.TTSApp = { setText(t) { externalText = String(t); }, clearText() { externalText = null; } };
+  // Đọc nhiều chương liền nhau: native nhận MỘT hàng đợi chứa nhiều chương nên tự sang chương kế kể cả khi tắt màn hình.
+  let externalSegs = null, segStarts = null, segCallback = null, lastSeg = -1, autoPrevVoice = null;
+  window.TTSApp = {
+    setText(t) { externalText = String(t); externalSegs = null; },
+    setSegments(segs, cb) { externalSegs = segs.map((s) => ({ title: s.title, text: String(s.text) })); externalText = externalSegs.map((s) => s.text).join('\n\n'); segCallback = cb || null; },
+    clearText() { externalText = null; externalSegs = null; },
+    // Chuyển sang một giọng đã cài của bộ đọc hiện tại đúng ngôn ngữ (vi, en…). Trả false nếu máy chưa có.
+    useVoiceLang(code) {
+      const voices = voicesByEngine[engineSelect.value] || [], cur = voices.find((v) => (v.voiceURI || v.name) === voiceSelect.value);
+      if (cur && String(cur.lang).toLowerCase().startsWith(code)) return true;
+      const v = voices.find((x) => String(x.lang).toLowerCase().startsWith(code) && x.installed !== false);
+      if (!v) return false;
+      if (autoPrevVoice === null) autoPrevVoice = voiceSelect.value;
+      voiceSelect.value = v.voiceURI || v.name;
+      return true;
+    },
+    restoreVoice() { // trả về giọng người dùng đã chọn trước khi app tự đổi sang giọng ngôn ngữ khác
+      if (autoPrevVoice !== null && [...voiceSelect.options].some((o) => o.value === autoPrevVoice)) voiceSelect.value = autoPrevVoice;
+      autoPrevVoice = null;
+    }
+  };
+  function notifySegment() {
+    if (!segStarts || !segCallback) return;
+    let s = 0;
+    for (let i = 0; i < segStarts.length && segStarts[i] <= queueIndex; i++) s = i;
+    if (s !== lastSeg) { lastSeg = s; try { segCallback(s); } catch (e) { /* bỏ qua lỗi của hàm gọi */ } }
+  }
   let lastQueueText = '';    // văn bản đã dùng để xây speechQueue lần gần nhất
   let currentSessionId = 0;  // để phân biệt phiên đọc cũ khi cancel
 
@@ -519,7 +545,7 @@
   // ---------- Char counter ----------
   function updateCharCount() {
     const len = textInput.value.length;
-    charCount.textContent = len.toLocaleString('vi-VN') + ' / 25.000';
+    charCount.textContent = len.toLocaleString('vi-VN') + ' / ' + MAX_CHARS.toLocaleString('vi-VN');
     charCount.classList.remove('limit-near', 'limit-max');
     if (len >= MAX_CHARS) {
       charCount.classList.add('limit-max');
@@ -752,7 +778,7 @@
     if (savedVoice && [...voiceSelect.options].some((o) => o.value === savedVoice)) voiceSelect.value = savedVoice;
   }
   engineSelect.addEventListener('change', () => prefSet('engine', engineSelect.value));
-  voiceSelect.addEventListener('change', () => prefSet('voice:' + engineSelect.value, voiceSelect.value));
+  voiceSelect.addEventListener('change', () => { autoPrevVoice = null; prefSet('voice:' + engineSelect.value, voiceSelect.value); });
   [['rate', rateSelect], ['pitch', pitchSelect]].forEach(([k, sel]) => {
     const v = prefGet(k);
     if (v && [...sel.options].some((o) => o.value === v)) sel.value = v;
@@ -864,13 +890,33 @@
 
   // Xây lại hàng đợi câu từ văn bản hiện tại — CHỈ gọi khi bắt đầu đọc mới
   // hoàn toàn (không gọi lúc tiếp tục/tua, để không mất vị trí đang dừng dở).
+  // Từ điển phát âm của người dùng: [["TP.HCM", "Thành phố Hồ Chí Minh"], ...], thay nguyên từ, không phân biệt hoa thường.
+  function applyPron(text) {
+    let rules = [];
+    try { rules = JSON.parse(localStorage.getItem('pronDict')) || []; } catch (e) { rules = []; }
+    let out = String(text);
+    rules.forEach((r) => {
+      if (!Array.isArray(r) || !r[0]) return;
+      const re = new RegExp('(?<![\\p{L}\\p{N}])' + String(r[0]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])', 'giu');
+      out = out.replace(re, () => String(r[1] || ''));
+    });
+    return out;
+  }
   function buildQueue(text) {
-    speechQueue = splitIntoChunks(text);
+    segStarts = null; lastSeg = -1;
+    if (externalSegs && text === externalText) {
+      speechQueue = []; segStarts = [];
+      externalSegs.forEach((s) => { segStarts.push(speechQueue.length); speechQueue = speechQueue.concat(splitIntoChunks(applyPron(s.text))); });
+    } else {
+      segCallback = null;
+      speechQueue = splitIntoChunks(applyPron(text));
+    }
     queueIndex = 0;
     lastQueueText = text;
   }
 
   function resetQueueState() {
+    segStarts = null; segCallback = null; lastSeg = -1;
     speechQueue = [];
     queueIndex = 0;
     lastQueueText = '';
@@ -975,6 +1021,7 @@
       if (data && typeof data.index === 'number') {
         queueIndex = data.index;
         updateProgressStatus();
+        notifySegment();
       }
     });
     // Tiến độ khi đang LƯU FILE (không phải đọc qua loa) — xem lý do thêm ở
@@ -988,6 +1035,8 @@
     // Nhiều bộ đọc (ngoài Google) bỏ qua yêu cầu đổi tốc độ. App tự đo, và nếu bộ đọc không
     // làm đúng thì tự chỉnh tốc độ bằng phần mềm; thông báo 1 lần để người dùng biết vì sao
     // lúc này tiếng được xử lý thêm (và nếu phải bỏ cách đó thì cũng biết vì sao tốc độ không đổi).
+    // Chỉ tính ký tự khi THỰC SỰ gọi dịch vụ (đoạn lấy từ bộ nhớ đệm không tốn hạn mức)
+    plugin.addListener('onlineUsage', (data) => { if (window.OnlineVoice && data && data.chars) window.OnlineVoice.addChars(data.chars); });
     plugin.addListener('onlineVoiceFallback', (data) => {
       showToast('Giọng online gặp lỗi' + (data && data.reason ? ' (' + data.reason + ')' : '') + ', các đoạn lỗi sẽ đọc bằng giọng máy. Kiểm tra khóa API, hạn mức hoặc mạng.', true);
     });
@@ -1029,7 +1078,6 @@
     let result;
     try {
       // 1 LỆNH GỌI DUY NHẤT cho toàn bộ phần còn lại — xem giải thích ở trên.
-      if (window.OnlineVoice && window.OnlineVoice.config()) window.OnlineVoice.addChars(speechQueue.slice(startIndex).reduce((n, c) => n + c.length, 0));
       result = await plugin.speak({
         chunks: speechQueue,
         startIndex: startIndex,
@@ -1302,6 +1350,7 @@
   btnSaveAudio.addEventListener('click', async () => {
     if (saveInFlight) return; // chặn chạm đúp: chỉ 1 lần xuất file tại 1 thời điểm
     const text = currentText();
+    if (text && text.length > 25000 && !confirm('Văn bản dài ' + text.length.toLocaleString('vi-VN') + ' ký tự: file âm thanh khoảng ' + Math.round(text.length / 300) + ' MB (ước tính), cần thêm chừng đó bộ nhớ trống và mất vài phút. Tiếp tục?')) return;
     if (!text || !text.trim()) {
       showToast('Vui lòng nhập văn bản trước khi lưu âm thanh.', true);
       return;
@@ -1352,8 +1401,10 @@
 
       const voice = getSelectedVoice();
       statusText.textContent = 'Đang tạo file âm thanh…';
+      const onlineCfg = (window.OnlineVoice && window.OnlineVoice.config()) || null;
       const result = await plugin.synthesizeToFile({
-        text: text,
+        text: applyPron(text),
+        online: onlineCfg,
         voiceName: voice ? voice.name : '',
         lang: voice ? voice.lang : 'vi-VN',
         rate: parseFloat(rateSelect.value),
@@ -1646,7 +1697,9 @@
 <script src="jszip.min.js"></script>
 <script src="docs.js"></script>
 <script src="online.js"></script>
+<script src="store.js"></script>
 <script src="wikisource.js"></script>
+<script src="gutenberg.js"></script>
 <script src="tabs.js"></script>
 </body>
 </html>

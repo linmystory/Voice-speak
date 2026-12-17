@@ -33,6 +33,26 @@
     if (!out.length) throw new Error('Trang này không có nội dung để đọc');
     return out.join('\n').normalize('NFC');
   }
-  const api = { search, chapters, text };
+  // Tác giả: không giả định mã không gian tên, hỏi siteinfo rồi tìm không gian "Author"/"Tác giả".
+  let authorNs = null;
+  async function authorNamespace(get) {
+    if (authorNs !== null) return authorNs;
+    const d = await json(get, { action: 'query', meta: 'siteinfo', siprop: 'namespaces' });
+    const hit = Object.values(d.query?.namespaces || {}).find(n => n.canonical === 'Author' || n.name === 'Tác giả' || n['*'] === 'Tác giả');
+    if (!hit) throw new Error('Wikisource tiếng Việt không có mục Tác giả');
+    return (authorNs = hit.id);
+  }
+  async function authors(get, q) {
+    const ns = await authorNamespace(get);
+    const d = await json(get, { action: 'query', list: 'search', srsearch: q, srnamespace: ns, srlimit: 20 });
+    return (d.query?.search || []).map(r => ({ title: r.title, name: r.title.replace(/^[^:]+:/, ''), snippet: strip(r.snippet) }));
+  }
+  // Tác phẩm của một tác giả = các trang ở không gian chính mà trang tác giả liên kết tới
+  async function authorWorks(get, authorTitle) {
+    const d = await json(get, { action: 'parse', page: authorTitle, prop: 'links', redirects: 1 });
+    const seen = new Set();
+    return (d.parse?.links || []).filter(l => l.ns === 0 && l.exists !== false && !seen.has(l.title) && seen.add(l.title)).map(l => l.title);
+  }
+  const api = { search, chapters, text, authors, authorWorks };
   if (typeof module !== 'undefined') module.exports = api; else window.Wikisource = api;
 })();

@@ -272,6 +272,9 @@ class TtsFileSaverPlugin : Plugin() {
         super.load()
         // Nút "Dừng" trên thông báo của dịch vụ nền gọi về đây (cùng tiến trình với plugin).
         TtsKeepAliveService.onStopRequested = notificationStopHandler
+        // Bộ nhớ đệm âm thanh giọng online: lưu bền trong thư mục riêng của app, tự dọn khi vượt giới hạn.
+        OnlineTts.cacheDir = File(context.filesDir, "online_tts_cache")
+        OnlineTts.usageListener = { n -> try { notifyListeners("onlineUsage", JSObject().put("chars", n)) } catch (_: Throwable) { /* bỏ qua */ } }
         try {
             tts = TextToSpeech(context) { status ->
                 if (status == TextToSpeech.SUCCESS) {
@@ -396,6 +399,8 @@ class TtsFileSaverPlugin : Plugin() {
         val lang = call.getString("lang") ?: "vi-VN"
         val rate = readFloatParam(call, "rate", 1.0f)
         val pitch = readFloatParam(call, "pitch", 1.0f)
+        // Giọng online (Google/Azure): null = dùng giọng máy. Có thì mỗi đoạn được tạo qua mạng.
+        val online = OnlineTts.fromJson(call.getObject("online"))
 
         runOnExecutor(call) {
             var tmpDir: File? = null
@@ -411,12 +416,13 @@ class TtsFileSaverPlugin : Plugin() {
                     return@runOnExecutor
                 }
 
-                applyVoiceSettings(engine, voiceName, lang, rate, pitch)
+                applyVoiceSettings(engine, voiceName, lang, if (online != null) 1.0f else rate, pitch)
                 // Engine có thật sự theo `rate` không? Nếu không, mỗi đoạn tạo xong sẽ được đổi
                 // tốc độ bằng phần mềm trước khi ghép (xem probeSpeedResidual). Ở đây
                 // speakCancelled luôn là true (do synthesizeToFile() đặt) nên không dùng làm điều kiện hủy.
-                val speedResidual = probeSpeedResidual(engine, voiceName, lang, rate, false)
-                if (speedResidual != 1.0f) emitSpeedMode(true, speedResidual, false)
+                // Giọng online luôn ra tốc độ 1.0: tự đổi tốc độ bằng đúng giá trị người dùng chọn.
+                val speedResidual = if (online != null) rate else probeSpeedResidual(engine, voiceName, lang, rate, false)
+                if (speedResidual != 1.0f && online == null) emitSpeedMode(true, speedResidual, false)
                 // Xuất file dùng đoạn LỚN hơn đoạn đọc trực tiếp (xem FILE_CHUNK_LEN).
                 // Bỏ đoạn không có chữ/số nào (cùng lý do như khi đọc qua loa: engine không
                 // gọi callback cho đoạn chỉ gồm dấu câu -> phải chờ hết 90 giây rồi báo lỗi).
@@ -505,6 +511,21 @@ class TtsFileSaverPlugin : Plugin() {
                     try { file.delete() } catch (_: Throwable) {}
                     val uid = newUtteranceId("file_$index")
                     pendingIds[uid] = index
+                    if (online != null) {
+                        // Tạo qua mạng trên luồng riêng. Lỗi mạng/hết hạn mức: để engine hệ thống tạo đoạn này với
+                        // CÙNG utteranceId (listener chung báo kết quả), file vẫn đủ đoạn, đoạn lỗi đọc bằng giọng máy.
+                        onlineExecutor.execute {
+                            try {
+                                OnlineTts.synthesizeToWav(online, chunks[index], file)
+                                if (pendingIds.remove(uid) != null) events.offer(intArrayOf(index, OUTCOME_DONE))
+                            } catch (t: Throwable) {
+                                Log.w(TAG, "Giọng online lỗi ở đoạn ${index + 1}, dùng giọng máy: ${t.message}")
+                                val r2 = try { engine.synthesizeToFile(chunks[index], Bundle(), file, uid) } catch (_: Throwable) { TextToSpeech.ERROR }
+                                if (r2 != TextToSpeech.SUCCESS && pendingIds.remove(uid) != null) events.offer(intArrayOf(index, OUTCOME_ERROR))
+                            }
+                        }
+                        return true
+                    }
                     val r = try {
                         engine.synthesizeToFile(chunks[index], Bundle(), file, uid)
                     } catch (t: Throwable) {
@@ -2175,6 +2196,46 @@ class TtsFileSaverPlugin : Plugin() {
             return null
         }
         return itemUri
+    }
+
+    @PluginMethod
+    fun secureSet(call: PluginCall) {
+        val name = call.getString("name")
+        if (!SecureStore.validName(name)) { call.reject("Tên không hợp lệ"); return }
+        val value = call.getString("value") ?: ""
+        try {
+            val prefs = context.getSharedPreferences("secure_store", android.content.Context.MODE_PRIVATE)
+            if (value.isEmpty()) prefs.edit().remove(name).apply()
+            else prefs.edit().putString(name, SecureStore.encrypt(SecureStore.androidKey(), value)).apply()
+            call.resolve()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không lưu được khóa an toàn: ${t.javaClass.simpleName}") // không ghi nội dung
+            call.reject("Không lưu được khóa an toàn")
+        }
+    }
+
+    @PluginMethod
+    fun secureGet(call: PluginCall) {
+        val name = call.getString("name")
+        if (!SecureStore.validName(name)) { call.reject("Tên không hợp lệ"); return }
+        try {
+            val enc = context.getSharedPreferences("secure_store", android.content.Context.MODE_PRIVATE).getString(name, null)
+            call.resolve(JSObject().put("value", if (enc == null) "" else SecureStore.decrypt(SecureStore.androidKey(), enc) ?: ""))
+        } catch (t: Throwable) {
+            call.reject("Không đọc được khóa an toàn")
+        }
+    }
+
+    @PluginMethod
+    fun onlineCacheInfo(call: PluginCall) {
+        val (bytes, files) = OnlineTts.cacheInfo()
+        call.resolve(JSObject().put("bytes", bytes).put("files", files))
+    }
+
+    @PluginMethod
+    fun onlineCacheClear(call: PluginCall) {
+        OnlineTts.cacheClear()
+        call.resolve()
     }
 
     override fun handleOnDestroy() {

@@ -296,6 +296,77 @@ fun main() {
         check(cfg("""{"provider":"azure","key":"k","voice":"vi-VN-HoaiMyNeural","lang":"vi'-VN"}""") == null, "ngôn ngữ lạ")
     }
 
+    println("== bộ nhớ đệm âm thanh giọng online ==")
+    fun cfgOf(voice: String = "vi-VN-Chirp3-HD-Kore", lang: String = "vi-VN") =
+        OnlineTts.fromJson(org.json.JSONObject("""{"provider":"google","key":"k","voice":"$voice","lang":"$lang"}"""))!!
+    fun fakeWav(n: Int = 2000): ByteArray = ByteArray(n).also { "RIFF".toByteArray().copyInto(it); "WAVE".toByteArray().copyInto(it, 8) }
+    fun tmpDir(): java.io.File = java.io.File(System.getProperty("java.io.tmpdir"), "otts_" + System.nanoTime()).apply { mkdirs() }
+    test("khóa: gộp khoảng trắng thừa; khác văn bản, giọng, ngôn ngữ thì khác khóa") {
+        val c = cfgOf()
+        check(OnlineTts.normalizeText("  Xin   chào \n bạn.\t") == "Xin chào bạn.", "chuẩn hóa")
+        val k = OnlineTts.cacheKey(c, "Xin chào bạn.")
+        check(k.length == 64 && k == OnlineTts.cacheKey(c, "Xin chào bạn."), "SHA-256 ổn định")
+        check(k != OnlineTts.cacheKey(c, "Xin chào bạn"), "khác văn bản")
+        check(k != OnlineTts.cacheKey(cfgOf(voice = "vi-VN-Wavenet-A"), "Xin chào bạn."), "khác giọng")
+        check(k != OnlineTts.cacheKey(cfgOf(lang = "en-US"), "Xin chào bạn."), "khác ngôn ngữ")
+    }
+    test("lần đầu gọi API, lần sau (thừa khoảng trắng) dùng lại tệp, khác văn bản/giọng thì gọi lại") {
+        val dir = tmpDir(); OnlineTts.cacheDir = dir
+        var calls = 0; var billed = 0
+        OnlineTts.fetchOverride = { _, _ -> calls++; fakeWav() }
+        OnlineTts.usageListener = { n -> billed += n }
+        val c = cfgOf(); val o1 = java.io.File(dir, "o1.out"); val o2 = java.io.File(dir, "o2.out")
+        OnlineTts.synthesizeToWav(c, "Xin  chào\n bạn.", o1)
+        check(calls == 1 && o1.length() == 2000L, "lần 1 gọi API")
+        OnlineTts.synthesizeToWav(c, " Xin chào bạn. ", o2)
+        check(calls == 1 && o2.length() == 2000L, "lần 2 dùng lại, không gọi API")
+        check(billed == "Xin chào bạn.".length, "chỉ tính ký tự của lần gọi thật")
+        OnlineTts.synthesizeToWav(c, "Xin chào bạn!", o2); check(calls == 2, "khác văn bản phải gọi lại")
+        OnlineTts.synthesizeToWav(cfgOf(voice = "vi-VN-Wavenet-A"), "Xin chào bạn.", o2); check(calls == 3, "khác giọng phải gọi lại")
+        val (bytes, files) = OnlineTts.cacheInfo(); check(files == 3 && bytes == 6000L, "đếm bộ nhớ đệm")
+        OnlineTts.fetchOverride = null; OnlineTts.usageListener = null
+    }
+    test("tệp đệm hỏng bị bỏ và tạo lại") {
+        val dir = tmpDir(); OnlineTts.cacheDir = dir
+        var calls = 0
+        OnlineTts.fetchOverride = { _, _ -> calls++; fakeWav() }
+        val c = cfgOf(); val out = java.io.File(dir, "o.out")
+        OnlineTts.synthesizeToWav(c, "Đoạn một.", out)
+        java.io.File(dir, OnlineTts.cacheKey(c, "Đoạn một.") + ".wav").writeBytes(ByteArray(10))
+        OnlineTts.synthesizeToWav(c, "Đoạn một.", out)
+        check(calls == 2 && out.length() == 2000L, "tệp hỏng phải tạo lại")
+        OnlineTts.fetchOverride = null
+    }
+    test("vượt giới hạn: dọn tệp cũ nhất trước, giữ tệp mới dùng; cacheClear xóa hết") {
+        val dir = tmpDir(); OnlineTts.cacheDir = dir
+        val c = cfgOf()
+        val names = listOf("a", "b", "c").map { OnlineTts.cacheKey(c, it) }
+        names.forEachIndexed { i, k -> OnlineTts.cachePut(k, fakeWav(400_000), 100L * 1024 * 1024); java.io.File(dir, "$k.wav").setLastModified(1_000_000L + i * 1000L) }
+        OnlineTts.cacheTrim(900_000L)
+        check(!java.io.File(dir, names[0] + ".wav").exists(), "tệp cũ nhất bị xóa")
+        check(java.io.File(dir, names[1] + ".wav").exists() && java.io.File(dir, names[2] + ".wav").exists(), "tệp mới được giữ")
+        OnlineTts.cacheClear(); check(OnlineTts.cacheInfo().second == 0, "xóa sạch")
+    }
+
+    println("== SecureStore (AES-GCM) ==")
+    fun aes(): javax.crypto.SecretKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    test("mã hóa rồi giải mã đúng; mỗi lần mã hóa ra chuỗi khác nhau (IV ngẫu nhiên)") {
+        val k = aes()
+        val a = SecureStore.encrypt(k, "AIzaSy-khoa-bi-mat"); val b = SecureStore.encrypt(k, "AIzaSy-khoa-bi-mat")
+        check(SecureStore.decrypt(k, a) == "AIzaSy-khoa-bi-mat" && a != b, "round-trip và IV khác nhau")
+        check(!a.contains("AIzaSy"), "bản mã không chứa chữ gốc")
+    }
+    test("dữ liệu bị sửa, sai khóa hoặc rỗng thì giải mã trả null") {
+        val k = aes(); val enc = SecureStore.encrypt(k, "bí mật")
+        val bytes = java.util.Base64.getDecoder().decode(enc); bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
+        check(SecureStore.decrypt(k, java.util.Base64.getEncoder().encodeToString(bytes)) == null, "bị sửa")
+        check(SecureStore.decrypt(aes(), enc) == null, "sai khóa")
+        check(SecureStore.decrypt(k, "") == null && SecureStore.decrypt(k, "không-phải-base64!") == null, "rác")
+    }
+    test("tên khóa lưu chỉ gồm chữ thường, số, gạch dưới") {
+        check(SecureStore.validName("key_google") && !SecureStore.validName("../x") && !SecureStore.validName("") && !SecureStore.validName(null), "validName")
+    }
+
     println()
     println("Kết quả: $passed đạt, $failed hỏng")
     exitProcess(if (failed > 0) 1 else 0)

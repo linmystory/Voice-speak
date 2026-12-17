@@ -74,8 +74,10 @@
   const listened = () => { const l = load('listenedBooks', []); return Array.isArray(l) ? l : []; };
   const bookAt = name => listened().find(b => b.name === name)?.at ?? -1;
   let renderListened = () => {};
+  const heardOf = name => new Set(listened().find(b => b.name === name)?.heard || []);
   function rememberBook(name, kind, at, title, total) {
-    save('listenedBooks', [{ name, kind, at, title, total, time: Date.now() }, ...listened().filter(b => b.name !== name)].slice(0, 100));
+    const heard = [...heardOf(name).add(at)].filter(i => i < total).sort((a, b) => a - b);
+    save('listenedBooks', [{ name, kind, at, title, total, heard, time: Date.now() }, ...listened().filter(b => b.name !== name)].slice(0, 100));
     renderListened();
   }
   try { ['readLinks', 'lastArticle'].concat(Object.keys(localStorage).filter(k => k.startsWith('pos:'))).forEach(k => localStorage.removeItem(k)); } catch {}
@@ -99,16 +101,25 @@
     } catch (e) { if (mine === request) status.textContent = e.message; return false; }
   }
 
-  async function send(full, status, mine) {
+  async function send(full, status, mine, onSegment, lang) {
     if (play.disabled) { status.textContent = 'Bộ đọc đang bận, thử lại sau.'; return false; }
     if (play.classList.contains('speaking')) {
       play.click(); // dừng bài cũ rồi phát ngay nội dung mới
       for (let i = 0; i < 30 && play.classList.contains('speaking'); i++) await new Promise(r => setTimeout(r, 100));
       if (mine !== request || play.classList.contains('speaking')) return false;
     }
+    if (window.TTSApp?.useVoiceLang) { // sách nước ngoài cần giọng đúng ngôn ngữ; nguồn khác thì trả về giọng đã chọn
+      if (lang && !window.TTSApp.useVoiceLang(lang)) { status.textContent = `Máy chưa có giọng đọc cho ngôn ngữ "${lang}". Hãy cài giọng này cho bộ đọc rồi thử lại.`; return false; }
+      if (!lang) window.TTSApp.restoreVoice?.();
+    }
+    if (Array.isArray(full)) { // nhiều chương: native tự sang chương kế, kể cả khi tắt màn hình
+      if (window.TTSApp) window.TTSApp.setSegments(full, onSegment);
+      else { input.value = full[0].text.slice(0, input.maxLength > 0 ? input.maxLength : 50000); input.dispatchEvent(new Event('input', { bubbles: true })); }
+      play.click(); status.textContent = ''; return true;
+    }
     const text = full.slice(0, 200000);
     if (window.TTSApp) window.TTSApp.setText(text); // đọc thẳng, không ghi vào ô nhập
-    else { input.value = text.slice(0, input.maxLength > 0 ? input.maxLength : 25000); input.dispatchEvent(new Event('input', { bubbles: true })); }
+    else { input.value = text.slice(0, input.maxLength > 0 ? input.maxLength : 50000); input.dispatchEvent(new Event('input', { bubbles: true })); }
     play.click();
     status.textContent = '';
     return true;
@@ -116,58 +127,164 @@
 
   const mark = (list, i) => [...list.children].forEach((b, n) => b.classList.toggle('now', n === i));
 
-  const books = {}; // mỗi loại (pdf, epub, txt, wiki) giữ một sách đang mở
+  const books = {}; // mỗi loại (pdf, epub, txt, wiki, gut) giữ một sách đang mở
+  const KINDS = [['pdf', 'Sách PDF'], ['epub', 'Sách ePub'], ['txt', 'Truyện .txt/.docx'], ['wiki', 'Thư viện mở: Wikisource (tiếng Việt)'], ['gut', 'Thư viện mở: Gutenberg (sách nước ngoài)']];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function getBinary(url) { // tải tệp nhị phân (ePub) qua CapacitorHttp, trả về Uint8Array
+    if (!/^https:\/\//i.test(url)) throw new Error('Chỉ hỗ trợ địa chỉ https://');
+    const http = window.Capacitor?.Plugins?.CapacitorHttp;
+    if (!http) throw new Error('Chức năng này chỉ chạy trong app Android');
+    const r = await http.get({ url, responseType: 'blob', connectTimeout: 15000, readTimeout: 60000 });
+    if (r.status !== 200 || typeof r.data !== 'string') throw new Error('Không tải được sách (mã ' + r.status + ')');
+    if (r.data.length > 6e7) throw new Error('Sách quá lớn');
+    const bin = atob(r.data.replace(/^data:[^,]*,/, '')), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  const offKey = (k, id) => 'off:' + k + ':' + id;
+  async function savedBooks(k) {
+    const keys = (await window.Store.keys()).filter(x => String(x).startsWith('off:' + k + ':'));
+    return (await Promise.all(keys.map(x => window.Store.get(x)))).filter(Boolean).sort((a, b) => b.savedAt - a.savedAt);
+  }
+
   function showFile(status) {
     const bar = el('div', '', 'bar'), kind = el('select'), pick = el('input'), list = el('div');
-    [['pdf', 'Sách PDF'], ['epub', 'Sách ePub'], ['txt', 'Truyện .txt/.docx'], ['wiki', 'Thư viện mở (Wikisource)']].forEach(([v, n]) => kind.append(new Option(n, v)));
+    KINDS.forEach(([v, n]) => kind.append(new Option(n, v)));
     kind.value = load('kind', 'pdf'); if (!kind.value) kind.value = 'pdf'; pick.type = 'file';
+    let box = null, dl = null; // box: danh sách chương; dl: tiến trình tải về máy
+    const paint = () => { // ✓ chương đã nghe, viền chương đang đọc
+      const book = books[kind.value]; if (!box || !book) return;
+      const heard = heardOf(book.name);
+      [...box.children].forEach((b, n) => { b.textContent = (heard.has(n) ? '✓ ' : '') + book.parts[n].title; b.classList.toggle('now', n === book.at); });
+    };
     const open = async i => {
-      const book = books[kind.value], part = book?.parts[i];
+      const type = kind.value, book = books[type], part = book?.parts[i];
       if (!part) { status.textContent = 'Không còn chương.'; return; }
       const mine = ++request;
       try {
-        let body = part.text;
-        if (body === undefined) { status.textContent = 'Đang tải chương…'; body = await window.Wikisource.text(get, part.page, DOMParser); if (mine !== request) return; }
-        if (await send(body, status, mine)) { book.at = i; rememberBook(book.name, kind.value, i, part.title, book.parts.length); mark(list, i); }
+        // Gom chương i và các chương sau vào MỘT hàng đợi (tối đa 600.000 ký tự; chương phải tải mạng: 3 chương)
+        const segs = []; let total = 0; const lazy = part.text === undefined, last = Math.min(book.parts.length, lazy ? i + 3 : book.parts.length);
+        status.textContent = lazy ? 'Đang tải chương…' : '';
+        const bodies = lazy ? await Promise.all(book.parts.slice(i, last).map((p, k) => p.text !== undefined ? p.text : window.Wikisource.text(get, p.page, DOMParser).then(x => (p.text = x), e => { if (k === 0) throw e; return undefined; }))) : null;
+        if (mine !== request) return;
+        for (let j = i; j < last && total < 600000; j++) {
+          const body = lazy ? bodies[j - i] : book.parts[j].text;
+          if (body === undefined) break;
+          segs.push({ title: book.parts[j].title, text: body }); total += body.length;
+        }
+        const onSeg = k => { const at = i + k; book.at = at; rememberBook(book.name, type, at, book.parts[at].title, book.parts.length); if (kind.value === type) paint(); };
+        if (await send(segs, status, mine, onSeg, book.lang)) onSeg(0);
       } catch (e) { if (mine === request) status.textContent = e.message; }
     };
+    const openBook = (k, b) => { books[k] = { ...b, at: bookAt(b.name) }; render(); };
+    const loadWork = async title => { // mục lục Wikisource
+      status.textContent = 'Đang tải mục lục…';
+      try {
+        const ch = await window.Wikisource.chapters(get, title), name = 'Wikisource: ' + title;
+        openBook('wiki', { id: title, name, title, lang: 'vi', parts: ch.map(c => ({ title: c.startsWith(title + '/') ? c.slice(title.length + 1) : c, page: c })) });
+      } catch (e) { status.textContent = e.message; }
+    };
+    const loadGut = async r => { // tải ePub Gutenberg rồi đọc bằng phần ePub có sẵn
+      status.textContent = 'Đang tải sách…';
+      try {
+        const data = await getBinary(r.epub);
+        const parts = window.Gutenberg.clean(await window.Docs.epub(window.JSZip, data, DOMParser));
+        openBook('gut', { id: String(r.id), name: 'Gutenberg: ' + r.title, title: r.title, lang: r.lang, parts });
+      } catch (e) { status.textContent = 'Không mở được: ' + e.message; }
+    };
+    const resultBtn = (title, sub, fn) => { const b = el('button', title, 'item'); if (sub) b.append(el('small', sub)); b.onclick = fn; return b; };
     const searchUi = () => {
-      const inp = el('input'), go = el('button', 'Tìm trên Wikisource', 'sbtn'), res = el('div');
-      inp.type = 'search'; inp.placeholder = 'Tên truyện hoặc tác giả'; inp.style.cssText = 'width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border-radius:12px;border:1px solid var(--border);background:var(--bg-card);color:var(--text-main);font-size:15px';
+      const k = kind.value, form = el('div'), inp = el('input'), go = el('button', 'Tìm', 'sbtn'), res = el('div'), savedBox = el('div');
+      const mode = el('select'), lang = el('select');
+      inp.type = 'search'; inp.placeholder = k === 'wiki' ? 'Tên truyện hoặc tên tác giả' : 'Tên sách hoặc tác giả';
+      [inp, mode, lang].forEach(x => { x.style.cssText = 'width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border-radius:12px;border:1px solid var(--border);background:var(--bg-card);color:var(--text-main);font-size:15px'; });
+      if (k === 'wiki') { mode.append(new Option('Tìm theo tên truyện', 'work'), new Option('Tìm theo tên tác giả', 'author')); form.append(mode); }
+      if (k === 'gut') { [['en', 'Tiếng Anh'], ['fr', 'Tiếng Pháp'], ['de', 'Tiếng Đức'], ['vi', 'Tiếng Việt'], ['', 'Mọi ngôn ngữ']].forEach(([v, n]) => lang.append(new Option(n, v))); form.append(lang); }
+      form.append(inp, go);
       const run = async () => {
         const q = inp.value.trim(); if (!q) return;
         status.textContent = 'Đang tìm…'; res.replaceChildren();
         try {
-          const found = await window.Wikisource.search(get, q);
-          status.textContent = found.length ? 'Nguồn: Wikisource (nội dung mở, giấy phép CC-BY-SA).' : 'Không tìm thấy.';
-          found.forEach(r => {
-            const b = el('button', r.title, 'item'); b.append(el('small', (r.words ? r.words.toLocaleString('vi-VN') + ' từ · ' : '') + r.snippet));
-            b.onclick = async () => {
-              status.textContent = 'Đang tải mục lục…';
+          if (k === 'gut') {
+            const found = await window.Gutenberg.search(get, q, lang.value);
+            status.textContent = found.length ? 'Nguồn: Project Gutenberg (sách thuộc phạm vi công cộng).' : 'Không tìm thấy sách có ePub.';
+            found.forEach(r => res.append(resultBtn(r.title, r.authors + ' · ' + r.lang + ' · ' + r.downloads.toLocaleString('vi-VN') + ' lượt tải', () => loadGut(r))));
+          } else if (mode.value === 'author') {
+            const found = await window.Wikisource.authors(get, q);
+            status.textContent = found.length ? 'Chọn tác giả để xem tác phẩm.' : 'Không tìm thấy tác giả.';
+            found.forEach(a => res.append(resultBtn(a.name, a.snippet, async () => {
+              status.textContent = 'Đang tải tác phẩm…'; res.replaceChildren();
               try {
-                const ch = await window.Wikisource.chapters(get, r.title), name = 'Wikisource: ' + r.title;
-                books.wiki = { name, at: bookAt(name), parts: ch.map(c => ({ title: c.startsWith(r.title + '/') ? c.slice(r.title.length + 1) : c, page: c })) };
-                render();
+                const works = await window.Wikisource.authorWorks(get, a.title);
+                status.textContent = works.length ? `Tác phẩm của ${a.name} (${works.length}):` : 'Chưa thấy tác phẩm nào được liên kết.';
+                works.forEach(w => res.append(resultBtn(w, '', () => loadWork(w))));
               } catch (e) { status.textContent = e.message; }
-            };
-            res.append(b);
-          });
+            })));
+          } else {
+            const found = await window.Wikisource.search(get, q);
+            status.textContent = found.length ? 'Nguồn: Wikisource (nội dung mở, giấy phép CC-BY-SA).' : 'Không tìm thấy.';
+            found.forEach(r => res.append(resultBtn(r.title, (r.words ? r.words.toLocaleString('vi-VN') + ' từ · ' : '') + r.snippet, () => loadWork(r.title))));
+          }
         } catch (e) { status.textContent = e.message; }
       };
       go.onclick = run; inp.onkeydown = e => { if (e.key === 'Enter') run(); };
-      list.append(inp, go, res);
+      const renderSaved = async () => { // truyện đã tải về máy: mở được khi không có mạng
+        savedBox.replaceChildren();
+        let recs = []; try { recs = await savedBooks(k); } catch { /* không có kho: bỏ qua */ }
+        if (!recs.length) return;
+        savedBox.append(el('div', 'Đã tải về máy', 'bhead'));
+        recs.forEach(rec => {
+          const row = el('div', '', 'brow'), b = resultBtn('💾 ' + rec.title, rec.parts.length + ' chương · ' + (rec.bytes / 1048576).toFixed(1) + ' MB', () => openBook(k, { id: rec.id, name: rec.name, title: rec.title, lang: rec.lang, parts: rec.parts, offline: true }));
+          const del = el('button', '✕'); del.setAttribute('aria-label', 'Xóa khỏi máy');
+          del.onclick = async () => { await window.Store.del(offKey(k, rec.id)); renderSaved(); };
+          b.style.flex = '1'; row.append(b, del); savedBox.append(row);
+        });
+      };
+      list.append(form, res, savedBox); renderSaved();
+    };
+    const downloadUi = book => { // nút Tải về máy / Hủy / Xóa bản đã tải
+      const k = kind.value, row = el('div'), btn = el('button', '', 'sbtn');
+      row.append(btn);
+      const refresh = async () => {
+        let rec = null; try { rec = await window.Store.get(offKey(k, book.id)); } catch { /* không có kho */ }
+        if (dl) { btn.textContent = 'Hủy tải'; btn.onclick = () => { dl.cancel = true; }; return; }
+        if (rec) { btn.textContent = '🗑 Xóa bản đã tải về máy'; btn.onclick = async () => { await window.Store.del(offKey(k, book.id)); refresh(); }; }
+        else {
+          btn.textContent = '💾 Tải về máy (đọc không cần mạng)';
+          btn.onclick = async () => {
+            dl = { cancel: false }; refresh();
+            try {
+              const parts = [];
+              for (let i = 0; i < book.parts.length; i++) {
+                if (dl.cancel) throw new Error('Đã hủy tải.');
+                let text = book.parts[i].text;
+                if (text === undefined) { status.textContent = `Đang tải về máy ${i + 1}/${book.parts.length}…`; text = await window.Wikisource.text(get, book.parts[i].page, DOMParser); book.parts[i].text = text; await sleep(300); }
+                parts.push({ title: book.parts[i].title, text });
+              }
+              const bytes = parts.reduce((n, p) => n + p.text.length * 2, 0);
+              await window.Store.put(offKey(k, book.id), { id: book.id, name: book.name, title: book.title, lang: book.lang, parts, savedAt: Date.now(), bytes });
+              status.textContent = 'Đã tải về máy: ' + book.title;
+            } catch (e) { status.textContent = e.message; }
+            dl = null; refresh();
+          };
+        }
+      };
+      refresh(); return row;
     };
     const render = () => {
       const k = kind.value, book = books[k];
-      pick.hidden = k === 'wiki';
+      pick.hidden = k === 'wiki' || k === 'gut';
       pick.accept = { pdf: '.pdf,application/pdf', epub: '.epub,application/epub+zip', txt: '.txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document' }[k] || '';
-      list.replaceChildren();
-      if (k === 'wiki' && !book) { status.textContent = 'Tìm truyện miễn phí, hợp pháp trên Wikisource.'; searchUi(); return; }
+      list.replaceChildren(); box = null;
+      if ((k === 'wiki' || k === 'gut') && !book) { status.textContent = k === 'wiki' ? 'Tìm truyện miễn phí, hợp pháp trên Wikisource.' : 'Tìm sách miễn phí, thuộc phạm vi công cộng trên Gutenberg.'; searchUi(); return; }
       status.textContent = book ? book.name : 'Chọn một tệp.';
-      if (k === 'wiki') { const back = el('button', '← Tìm truyện khác', 'sbtn'); back.onclick = () => { delete books.wiki; render(); }; list.append(back); }
-      const box = el('div'); list.append(box);
+      if (k === 'wiki' || k === 'gut') {
+        const back = el('button', '← Tìm khác', 'sbtn'); back.onclick = () => { delete books[k]; render(); };
+        list.append(back, downloadUi(book));
+      }
+      box = el('div'); list.append(box);
       book?.parts.forEach((part, i) => { const b = el('button', part.title, 'item'); b.onclick = () => open(i); box.append(b); });
-      if (book) mark(box, book.at);
+      paint();
     };
     let opening = 0;
     kind.onchange = () => { opening++; pick.value = ''; save('kind', kind.value); render(); }; // bỏ tên tệp của loại kia
@@ -307,6 +424,29 @@
   panel = sub('play', 'Phát âm thanh');
   flag('longChunks', 'Đoạn đọc dài', 'Gửi đoạn dài hơn cho bộ đọc, ít khựng ở chỗ nối. Khi tua sẽ lùi nhiều chữ hơn.');
   flag('prerender', 'Tạo âm thanh trước', 'Bộ đọc tạo sẵn các đoạn tiếp theo rồi app tự phát liền mạch. Chờ lâu hơn lúc bắt đầu, tốn pin hơn.');
+  // 3b) Từ điển phát âm: "viết như thế này" -> "đọc thành thế này" (áp dụng cho mọi nội dung đọc và lưu)
+  const pronRules = () => { const r = load('pronDict', []); return Array.isArray(r) ? r : []; };
+  const pp = sub('pron', 'Từ điển phát âm');
+  const pronList = el('div'), pFrom = el('input'), pTo = el('input'), pAdd = el('button', 'Thêm', 'sbtn');
+  pFrom.placeholder = 'Chữ trong văn bản (ví dụ TP.HCM)'; pTo.placeholder = 'Đọc thành (ví dụ Thành phố Hồ Chí Minh)'; pFrom.maxLength = pTo.maxLength = 80;
+  [pFrom, pTo].forEach(i => { i.style.cssText = 'width:100%;box-sizing:border-box;padding:10px;margin:4px 0;border-radius:10px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-main);font-size:15px'; });
+  const renderPron = () => {
+    pronList.replaceChildren();
+    const rules = pronRules();
+    if (!rules.length) pronList.append(el('small', 'Chưa có mục nào.', 'sver'));
+    rules.forEach(([a, b], n) => {
+      const r = el('div', '', 'brow'), info = el('span', a); info.append(el('small', '→ ' + b));
+      const del = el('button', '✕'); del.setAttribute('aria-label', 'Xóa mục');
+      del.onclick = () => { save('pronDict', pronRules().filter((_, k) => k !== n)); renderPron(); };
+      r.append(info, del); pronList.append(r);
+    });
+  };
+  pAdd.onclick = () => {
+    const a = pFrom.value.trim(), b = pTo.value.trim(), rules = pronRules();
+    if (!a || !b || rules.length >= 200) return;
+    save('pronDict', [...rules.filter(r => r[0].toLowerCase() !== a.toLowerCase()), [a, b]]); pFrom.value = pTo.value = ''; renderPron();
+  };
+  pp.append(el('small', 'Thay nguyên từ khi đọc (không phân biệt hoa thường). Tối đa 200 mục.', 'sver'), pFrom, pTo, pAdd, pronList); renderPron();
   // 4) Chức năng hiển thị
   panel = sub('tabs', 'Chức năng hiển thị');
   const hidden = load('hiddenTabs', []);
@@ -328,7 +468,7 @@
     if (!all.length) lst.append(el('small', 'Chưa có sách nào. Báo, văn bản và trang web không được lưu.', 'sver'));
     all.forEach(bk => {
       const r = el('div', '', 'brow'), info = el('span', bk.name);
-      info.append(el('small', ({ epub: 'ePub', txt: 'Truyện', wiki: 'Wikisource' }[bk.kind] || 'PDF') + ' · ' + (bk.title || '') + ' (' + (bk.at + 1) + '/' + bk.total + ') · mở lại tệp để đọc tiếp'));
+      info.append(el('small', ({ epub: 'ePub', txt: 'Truyện', wiki: 'Wikisource', gut: 'Gutenberg' }[bk.kind] || 'PDF') + ' · ' + (bk.title || '') + ' (' + (bk.at + 1) + '/' + bk.total + ') · đã nghe ' + (bk.heard?.length || 1) + ' chương · mở lại tệp để đọc tiếp'));
       const del = el('button', '✕'); del.setAttribute('aria-label', 'Xóa khỏi danh sách');
       del.onclick = () => {
         save('listenedBooks', listened().filter(x => x.name !== bk.name));
@@ -364,6 +504,7 @@
   panel.append(item('🎙️', 'Giọng đọc', () => [selText('engineSelect'), selText('voiceSelect'), ($('rateSelect')?.value || '1.0') + 'x'].filter(Boolean).join(' · '), goSub('voice')));
   panel.append(item('☁️', 'Giọng online', () => { const c = window.OnlineVoice?.config(); return c ? (c.provider === 'google' ? 'Google Cloud' : 'Azure Speech') + ' · ' + c.voice.replace('vi-VN-', '') : 'Tắt'; }, goSub('online')));
   panel = group();
+  panel.append(item('📖', 'Từ điển phát âm', () => pronRules().length + ' mục', goSub('pron')));
   panel.append(item('▶️', 'Phát âm thanh', () => { const f = [localStorage.getItem('prerender') === '1' && 'Tạo trước', localStorage.getItem('longChunks') === '1' && 'Đoạn dài'].filter(Boolean); return f.length ? f.join(' · ') : 'Mặc định'; }, goSub('play')));
   const keep = flag('keepAwake', 'Giữ màn hình luôn sáng', 'Tắt thì màn hình tự tắt như bình thường.', '📱');
   if (!navigator.wakeLock) { keep.disabled = true; keep.closest('label').querySelector('small').textContent = 'Máy không hỗ trợ.'; }
@@ -378,7 +519,7 @@
     for (const id of ['rateSelect', 'pitchSelect']) { const sel = $(id); if (sel) { sel.value = '1.0'; sel.dispatchEvent(new Event('change', { bubbles: true })); } }
     refreshSums();
   }));
-  panel.append(item('ℹ️', 'Phiên bản', () => '3.8.0 · cần Android 15 trở lên', 'plain'));
+  panel.append(item('ℹ️', 'Phiên bản', () => '4.0.0 · cần Android 15 trở lên', 'plain'));
 
   search.oninput = () => {
     const q = search.value.trim().toLowerCase();
@@ -396,7 +537,7 @@
     ov.scrollTop = 0;
   };
   function openSx() { if (level) return; level = 1; ov.hidden = false; search.value = ''; search.oninput(); showPage(null); }
-  function enterSub(id) { level = 2; showPage(id); }
+  function enterSub(id) { level = 2; showPage(id); if (id === 'online') window.OnlineVoice?.refreshCache?.(); }
   // Trả true nếu đã xử lý (đóng/quay lại một cấp). Nút ← trong app và nút Back của máy dùng chung hàm này.
   const goBack = () => {
     if (level === 2) { level = 1; showPage(null); return true; }
