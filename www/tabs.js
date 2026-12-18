@@ -42,11 +42,13 @@
   new MutationObserver(syncPlay).observe(play, { attributes: true, attributeFilter: ['class', 'disabled'] }); syncPlay();
   transport.append(prevB, midB, nextB); dock.append(transport, nav); document.body.append(dock);
 
-  async function get(url) {
+  async function get(url, ms = 15000) { // ms: thời gian chờ đọc; máy chủ chậm (Gutendex) cho chờ lâu hơn
     if (!/^https:\/\//i.test(url)) throw new Error('Chỉ hỗ trợ địa chỉ https://');
     const http = window.Capacitor?.Plugins?.CapacitorHttp;
     if (!http) throw new Error('Chức năng này chỉ chạy trong app Android');
-    const r = await http.get({ url, responseType: 'text', connectTimeout: 10000, readTimeout: 15000 });
+    let r;
+    try { r = await http.get({ url, responseType: 'text', connectTimeout: Math.min(ms, 15000), readTimeout: ms }); }
+    catch (e) { throw new Error(/time ?out/i.test(String(e?.message || e)) ? 'Hết thời gian chờ máy chủ. Hãy kiểm tra mạng rồi thử lại.' : (e?.message || 'Lỗi mạng')); }
     if (r.url && !/^https:\/\//i.test(r.url)) throw new Error('Trang chuyển hướng sang địa chỉ không an toàn');
     if (r.status !== 200 || r.data == null) throw new Error('Không tải được (mã ' + r.status + ')');
     if (typeof r.data !== 'string') r.data = JSON.stringify(r.data);
@@ -188,8 +190,8 @@
       status.textContent = 'Đang tải sách…';
       try {
         const data = await getBinary(r.epub);
-        const parts = window.Gutenberg.clean(await window.Docs.epub(window.JSZip, data, DOMParser));
-        openBook('gut', { id: String(r.id), name: 'Gutenberg: ' + r.title, title: r.title, lang: r.lang, parts });
+        const parts0 = await window.Docs.epub(window.JSZip, data, DOMParser), parts = window.Gutenberg.clean(parts0);
+        openBook('gut', { id: String(r.id), name: 'Gutenberg: ' + r.title, title: r.title, lang: parts0.lang || r.lang || 'en', parts });
       } catch (e) { status.textContent = 'Không mở được: ' + e.message; }
     };
     const resultBtn = (title, sub, fn) => { const b = el('button', title, 'item'); if (sub) b.append(el('small', sub)); b.onclick = fn; return b; };
@@ -207,8 +209,8 @@
         try {
           if (k === 'gut') {
             const found = await window.Gutenberg.search(get, q, lang.value);
-            status.textContent = found.length ? 'Nguồn: Project Gutenberg (sách thuộc phạm vi công cộng).' : 'Không tìm thấy sách có ePub.';
-            found.forEach(r => res.append(resultBtn(r.title, r.authors + ' · ' + r.lang + ' · ' + r.downloads.toLocaleString('vi-VN') + ' lượt tải', () => loadGut(r))));
+            status.textContent = !found.length ? 'Không tìm thấy sách có ePub.' : found.fallback ? 'Gutendex phản hồi chậm nên đang dùng danh mục chính thức của Gutenberg (chưa lọc được theo ngôn ngữ).' : 'Nguồn: Project Gutenberg (sách thuộc phạm vi công cộng).';
+            found.forEach(r => res.append(resultBtn(r.title, [r.authors, r.lang, r.downloads ? r.downloads.toLocaleString('vi-VN') + ' lượt tải' : ''].filter(Boolean).join(' · '), () => loadGut(r))));
           } else if (mode.value === 'author') {
             const found = await window.Wikisource.authors(get, q);
             status.textContent = found.length ? 'Chọn tác giả để xem tác phẩm.' : 'Không tìm thấy tác giả.';
@@ -287,6 +289,22 @@
       paint();
     };
     let opening = 0;
+    // PDF scan (ảnh chụp): nhận dạng chữ bằng ML Kit qua plugin native. Dừng giữa chừng thì dùng phần đã đọc.
+    const ocrFlow = async (f, data, mine) => {
+      const plugin = window.Capacitor?.Plugins?.PdfOcr;
+      if (!plugin || !window.Ocr) throw new Error('PDF này là bản scan (ảnh chụp). Bản app này chưa có OCR.');
+      const key = 'ocr:' + f.name + ':' + f.size;
+      try { const c = await window.Store.get(key); if (c?.parts) return c.parts; } catch { /* không có kho */ }
+      if (!confirm('PDF này là bản scan (ảnh chụp), cần nhận dạng chữ (OCR): khoảng vài giây mỗi trang, cần Google Play services. Bạn có thể bấm Dừng giữa chừng để dùng phần đã đọc. Tiếp tục?')) throw new Error('Đã hủy.');
+      let stop = false;
+      const stopBtn = el('button', '⏹ Dừng OCR và dùng phần đã đọc', 'sbtn'); stopBtn.onclick = () => { stop = true; };
+      list.replaceChildren(stopBtn);
+      const r = await window.Ocr.run({ plugin, data, onProgress: m => { if (mine === opening) status.textContent = m; }, shouldStop: () => stop || mine !== opening });
+      if (!r.text.trim()) throw new Error('OCR không đọc được chữ nào.');
+      const parts = window.Docs.txt(r.text);
+      if (r.processed === r.pages) { try { await window.Store.put(key, { parts }); } catch { /* không lưu được thì thôi */ } }
+      return parts;
+    };
     kind.onchange = () => { opening++; pick.value = ''; save('kind', kind.value); render(); }; // bỏ tên tệp của loại kia
     pick.onchange = async () => {
       const f = pick.files[0], mine = ++opening, type = kind.value;
@@ -299,9 +317,10 @@
         if (type === 'epub') parts = await window.Docs.epub(window.JSZip, data, DOMParser);
         else if (type === 'txt') parts = /\.docx$/i.test(f.name) ? await window.Docs.docx(window.JSZip, data, DOMParser) : window.Docs.txt(window.Docs.decode(data));
         else {
-          const lib = await import('./pdf.min.js');
+          const lib = window.__pdfjs || await import('./pdf.min.js');
           lib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
-          parts = await window.Docs.pdf(lib, data, m => { status.textContent = m; });
+          try { parts = await window.Docs.pdf(lib, data, m => { status.textContent = m; }); }
+          catch (e) { if (e.code !== 'SCAN') throw e; parts = await ocrFlow(f, data, mine); } // PDF scan: thử OCR
         }
         if (mine !== opening) return;
         books[type] = { name: f.name, parts, at: bookAt(f.name) }; render();
@@ -519,7 +538,7 @@
     for (const id of ['rateSelect', 'pitchSelect']) { const sel = $(id); if (sel) { sel.value = '1.0'; sel.dispatchEvent(new Event('change', { bubbles: true })); } }
     refreshSums();
   }));
-  panel.append(item('ℹ️', 'Phiên bản', () => '4.0.0 · cần Android 15 trở lên', 'plain'));
+  panel.append(item('ℹ️', 'Phiên bản', () => '4.1.0 · cần Android 15 trở lên', 'plain'));
 
   search.oninput = () => {
     const q = search.value.trim().toLowerCase();

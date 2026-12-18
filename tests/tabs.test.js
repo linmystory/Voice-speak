@@ -18,7 +18,7 @@ const wikiMock = url => {
 w.Capacitor = { Plugins: { CapacitorHttp: { get: async ({ url, responseType }) => url.includes('vi.wikisource.org') ? wikiMock(url) : url.includes('gutendex.com') ? { status: 200, data: JSON.stringify({ results: [{ id: 5, title: 'English Tale', authors: [{ name: 'Doe, J.' }], languages: ['en'], download_count: 3, formats: { 'application/epub+zip': 'https://www.gutenberg.org/ebooks/5.epub' } }] }) } : (url.endsWith('.epub') && responseType === 'blob') ? { status: 200, data: epubB64 } : ({ status: 200, data: url.endsWith('.rss') ? (url.includes('tin-moi-nhat') ? '<?xml version="1.0"?><rss><channel></channel></rss>' : rss) : page }) } } };
 w.localStorage.setItem('listenedBooks', JSON.stringify([{ name: 'a.pdf', kind: 'pdf', at: 2, title: 'Chương III', total: 15, time: 1 }]));
 w.setImmediate = (fn, ...a) => setTimeout(fn, 0, ...a); w.clearImmediate = clearTimeout; // JSZip dùng setImmediate; polyfill postMessage của nó không chạy trong jsdom
-['Readability.js', 'jszip.min.js', 'docs.js', 'store.js', 'wikisource.js', 'gutenberg.js', 'tabs.js'].forEach(f => w.eval(fs.readFileSync('www/' + f, 'utf8')));
+['Readability.js', 'jszip.min.js', 'docs.js', 'ocr.js', 'store.js', 'wikisource.js', 'gutenberg.js', 'tabs.js'].forEach(f => w.eval(fs.readFileSync('www/' + f, 'utf8')));
 const d = w.document, tick = () => new Promise(r => setTimeout(r, 100));
 (async () => {
   assert.deepStrictEqual([...d.querySelectorAll('.tabs button')].map(b => b.dataset.id), ['news', 'file', 'tts', 'web']);
@@ -77,6 +77,20 @@ const d = w.document, tick = () => new Promise(r => setTimeout(r, 100));
   langs.length = 0; captured = ''; d.querySelector('.pane .item').click(); await tick(); await tick();
   assert.deepStrictEqual(langs, ['en'], 'chọn giọng tiếng Anh cho sách tiếng Anh');
   assert(captured.includes('Hello reader.') && !captured.includes('License text.'), 'giấy phép bị bỏ');
+  // PDF scan: Docs.pdf báo SCAN -> OCR qua plugin, hiện chương, lần sau dùng bản đã lưu (không OCR lại)
+  const ocrCalls = []; w.__pdfjs = { GlobalWorkerOptions: {} }; w.confirm = () => true;
+  w.Docs.pdf = async () => { const e = new Error('scan'); e.code = 'SCAN'; throw e; };
+  w.Capacitor.Plugins.PdfOcr = { ocrBegin: async () => { ocrCalls.push('begin'); return { id: 'q' }; }, ocrChunk: async () => {}, ocrOpen: async () => ({ pages: 2 }), ocrPage: async ({ page }) => ({ text: page ? 'Trang hai.' : 'Trang một.' }), ocrClose: async () => { ocrCalls.push('close'); } };
+  const kind3 = d.querySelector('.pane select'); kind3.value = 'pdf'; kind3.dispatchEvent(new w.Event('change')); await tick();
+  const scan = new w.File([new Uint8Array(100)], 'scan.pdf'); scan.arrayBuffer = async () => new Uint8Array(100).buffer;
+  const fileIn = d.querySelector('.pane input[type=file]'); Object.defineProperty(fileIn, 'files', { value: [scan], configurable: true });
+  fileIn.dispatchEvent(new w.Event('change')); for (let n = 0; n < 10; n++) await tick();
+  assert(d.querySelector('.pane .item')?.textContent.includes('Mở đầu'), 'OCR xong hiện danh sách chương');
+  captured = ''; d.querySelector('.pane .item').click(); await tick(); await tick();
+  assert(captured.includes('Trang một.') && captured.includes('Trang hai.'), 'nội dung OCR được gửi sang bộ đọc');
+  assert.deepStrictEqual(ocrCalls, ['begin', 'close'], 'một phiên OCR, đã đóng');
+  fileIn.dispatchEvent(new w.Event('change')); for (let n = 0; n < 10; n++) await tick();
+  assert.deepStrictEqual(ocrCalls, ['begin', 'close'], 'lần sau dùng bản đã lưu, không OCR lại');
   d.querySelector('[data-id=tts]').click();
   w.confirm = () => true;
   assert.strictEqual(w.localStorage.getItem('readLinks'), null, 'báo đã đọc không được lưu');

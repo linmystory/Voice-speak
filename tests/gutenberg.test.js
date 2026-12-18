@@ -12,5 +12,13 @@ const get = async u => JSON.stringify({ results: [
   const c = G.clean(parts);
   assert.deepStrictEqual(c.map(p => p.text), ['Chương một nội dung.', 'Phần giữa.', 'Hết truyện.'], 'bỏ giấy phép đầu/cuối và mọi phần sau dấu END');
   assert.strictEqual(G.clean([{ title: 'a', text: 'chỉ có chữ' }])[0].text, 'chỉ có chữ', 'không có dấu hiệu thì giữ nguyên');
+  // Gutendex hỏng/timeout -> tự chuyển sang danh mục chính thức (OPDS)
+  const opds = '<feed><entry><title>Pride and Prejudice</title><id>https://www.gutenberg.org/ebooks/1342.opds</id><content type="text">Austen, Jane</content></entry><entry><title>Trang kế</title><id>urn:uuid:xyz</id></entry><entry><title>Emma</title><link href="/ebooks/158.opds"/><author><name>Austen, Jane</name></author></entry><entry><title>Pride and Prejudice</title><id>https://www.gutenberg.org/ebooks/1342.opds</id></entry></feed>';
+  const urls = [];
+  const flaky = async (u, ms) => { urls.push(u + '|' + ms); if (u.includes('gutendex.com')) throw new Error('timeout'); return opds; };
+  const fb = await G.search(flaky, 'austen', 'en');
+  assert.strictEqual(fb.fallback, true);
+  assert.deepStrictEqual(fb.map(b => [b.id, b.title, b.authors, b.epub]), [[1342, 'Pride and Prejudice', 'Austen, Jane', 'https://www.gutenberg.org/ebooks/1342.epub3.images'], [158, 'Emma', 'Austen, Jane', 'https://www.gutenberg.org/ebooks/158.epub3.images']], 'bỏ mục không phải sách và mục trùng');
+  assert(urls[0].endsWith('|40000') && urls[1].includes('search.opds/?query=austen') && urls[1].endsWith('|30000'), 'Gutendex chờ 40 giây, OPDS 30 giây');
   console.log('gutenberg test: OK');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -33,6 +33,10 @@ KOTLIN_VERSION = "2.5.0"  # ra 02/12/2026; cần AGP >= 8.8.2, Gradle >= 8.14, J
 # Muốn đi đúng bản của template: đặt AGP_VERSION = "" và GRADLE_VERSION = "".
 # Với AGP 9, Kotlin do AGP quản lý (mặc định KGP 2.2.10 ở AGP 9.0-9.5); KOTLIN_VERSION được ghim
 # bằng classpath kotlin-gradle-plugin theo hướng dẫn chính thức. Đặt KOTLIN_VERSION = "" để dùng mặc định của AGP.
+# OCR cho PDF scan (ML Kit Text Recognition qua Google Play services). Đặt False để build KHÔNG có OCR
+# (không chép PdfOcr.kt, không thêm thư viện): quay về hành vi như v4.0.1 nếu bản có OCR build lỗi.
+OCR_ENABLED = True
+MLKIT_OCR = "com.google.android.gms:play-services-mlkit-text-recognition:19.0.1"
 AGP_VERSION = "9.5.3"
 GRADLE_VERSION = "9.9.4"
 
@@ -124,6 +128,16 @@ def patch_manifest(android: Path, app_id: str) -> None:
     if block:
         insert_at = open_tag.end()
         text = text[:insert_at] + "\n" + "\n".join(block) + text[insert_at:]
+        changed = True
+
+    # 1b) OCR: yêu cầu Google Play services tải sẵn mô hình nhận dạng chữ khi cài app.
+    if OCR_ENABLED and "com.google.mlkit.vision.DEPENDENCIES" not in text:
+        closing = list(re.finditer(r"</application>", text))
+        if len(closing) != 1:
+            raise PatchError("AndroidManifest.xml: mong đợi đúng 1 thẻ </application>.")
+        meta = ('        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="ocr" />\n')
+        line_start = text.rfind("\n", 0, closing[0].start()) + 1
+        text = text[:line_start] + meta + text[line_start:]
         changed = True
 
     # 2) <service> dịch vụ nền: chèn ngay trước </application>.
@@ -289,6 +303,12 @@ def patch_app_gradle(android: Path, kotlin_version: str, version_code: int, vers
         raise PatchError("app/build.gradle: mong đợi đúng 1 dòng versionCode.")
     if len(name_re.findall(text)) != 1:
         raise PatchError("app/build.gradle: mong đợi đúng 1 dòng versionName.")
+    if OCR_ENABLED and "play-services-mlkit-text-recognition" not in text:
+        dep = re.search(r"^dependencies\s*\{[^\n]*\n", text, re.M)
+        if not dep:
+            raise PatchError("app/build.gradle: không tìm thấy khối dependencies.")
+        text = text[:dep.end()] + f'    implementation "{MLKIT_OCR}"\n' + text[dep.end():]
+
     text = code_re.sub(rf"\g<1>{version_code}", text, count=1)
     text = name_re.sub(rf'\g<1>"{version_name}"', text, count=1)
 
@@ -332,6 +352,8 @@ def copy_sources(root: Path, android: Path, sources: Path, app_id: str) -> None:
     # AGP 9 (Kotlin tích hợp sẵn): file .kt đặt ở src/main/kotlin, thư mục mặc định chắc chắn được biên dịch.
     kdest = android / "app" / "src" / "main" / "kotlin" / Path(*app_id.split(".")) if uses_builtin_kotlin(android) else dest
     kdest.mkdir(parents=True, exist_ok=True)
+    if not OCR_ENABLED:
+        files = [f for f in files if f.name != "PdfOcr.kt"]
     required = {"TtsFileSaverPlugin.kt", f"{SERVICE_CLASS}.kt", "MainActivity.java"}
     missing = required - {f.name for f in files}
     if missing:

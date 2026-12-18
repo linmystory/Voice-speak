@@ -36,7 +36,7 @@
         if (n % 20 === 0) progress?.(`Đang đọc trang ${n}/${doc.numPages}…`);
       }
       const all = pages.flat().join('\n');
-      if (all.length < doc.numPages * 40) throw new Error('PDF này có vẻ là bản scan, chưa hỗ trợ OCR.');
+      if (all.length < doc.numPages * 40) { const e = new Error('PDF này là bản scan (ảnh chụp), không có lớp chữ.'); e.code = 'SCAN'; throw e; }
       const fix = isVni(all) ? fromVni : s => s;
       // đầu/cuối trang lặp lại (header, footer, số trang)
       const key = l => l.replace(/\b([ivxl]+|\d+)\b/gi, '#');
@@ -49,10 +49,14 @@
       const chapters = [{ title: 'Mở đầu', text: '' }];
       pages.forEach(p => {
         const drop = new Set(edges(p).filter(i => !HEAD.test(fix(p[i])) && (count[key(p[i])] >= minRepeat || PAGE_NO.test(p[i]))));
-        p.filter((l, i) => !drop.has(i)).map(fix).forEach((line, i) => {
+        const ls = p.filter((l, i) => !drop.has(i)).map(fix), words = s => s.split(' ').length;
+        ls.forEach((line, i) => {
           if (i < 4 && HEAD.test(line) && !/\.{3}/.test(line)) chapters.push({ title: line, text: '' });
           const c = chapters[chapters.length - 1];
-          c.text += line + (/[.!?…:]$/.test(line) || HEAD.test(line) ? '\n' : ' ');
+          // Dòng ngắn không dấu câu mà dòng sau cũng ngắn (hàng bảng, nhãn, tiêu đề, thơ): coi là một câu riêng để có ngắt nghỉ
+          const alone = !/[.!?…:]$/.test(line) && !HEAD.test(line) && i + 1 < ls.length && words(line) <= 6 && words(ls[i + 1]) <= 8;
+          const out = alone ? line + '.' : line;
+          c.text += out + (/[.!?…:]$/.test(out) || HEAD.test(out) ? '\n' : ' ');
         });
       });
       return parts(chapters.map(c => ({ title: c.title, text: c.text.trim().normalize('NFC') })));
@@ -82,7 +86,9 @@
       const text = blocks.map(n => n.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).map(t => /[.!?…:]$/.test(t) ? t : t + '.').join('\n').normalize('NFC');
       if (text) chapters.push({ title: doc.querySelector('h1,h2,h3')?.textContent.trim() || `Phần ${chapters.length + 1}`, text });
     }
-    return parts(chapters);
+    const res = parts(chapters), lang = opf.getElementsByTagNameNS('*', 'language')[0]?.textContent.trim();
+    if (lang) res.lang = lang.slice(0, 2).toLowerCase();
+    return res;
   }
 
   // Truyện .txt: tự nhận biết tiêu đề chương, chuyển font VNI cũ, chia phần vừa ô đọc.

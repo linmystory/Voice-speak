@@ -8,6 +8,11 @@ const D = require('../www/docs.js');
   z.file('O/a.xhtml', '<html><body><h1>Chương 1</h1><p>Xin chào.</p></body></html>');
   const parts = await D.epub(JSZip, await z.generateAsync({ type: 'nodebuffer' }), new JSDOM('').window.DOMParser);
   assert.deepStrictEqual(parts, [{ title: 'Chương 1', text: 'Chương 1.\nXin chào.' }]);
+  const lz = new JSZip();
+  lz.file('META-INF/container.xml', '<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>');
+  lz.file('c.opf', '<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en-US</dc:language></metadata><manifest><item id="a" href="a.xhtml"/></manifest><spine><itemref idref="a"/></spine></package>');
+  lz.file('a.xhtml', '<html><body><h1>One</h1><p>Hi there.</p></body></html>');
+  assert.strictEqual((await D.epub(JSZip, await lz.generateAsync({ type: 'nodebuffer' }), new JSDOM('').window.DOMParser)).lang, 'en', 'đọc ngôn ngữ của ePub');
   // truyện .txt: nhận chương, VNI, BOM; .docx; giải mã
   const t1 = D.txt('Lời nói đầu\n\nChương 1: Khởi đầu\nXin chào.\n\nChương 2: Tiếp theo\nTạm biệt.');
   assert.deepStrictEqual(t1.map(p => p.title), ['Mở đầu', 'Chương 1: Khởi đầu', 'Chương 2: Tiếp theo']);

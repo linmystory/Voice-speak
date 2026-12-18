@@ -45,7 +45,7 @@ javac --release 21 -Xlint:all -encoding UTF-8 -d "$WORK/java" -cp "$ANDROID_JAR:
 
 echo "== 3/5 kotlinc -Werror: TtsFileSaverPlugin + TtsKeepAliveService =="
 "$KOTLINC" -jvm-target 21 -Werror -cp "$ANDROID_JAR:$STUBS:$WORK/java" -d "$WORK/kt" \
-  native-plugin/TtsFileSaverPlugin.kt native-plugin/TtsKeepAliveService.kt native-plugin/OnlineTts.kt native-plugin/SecureStore.kt
+  native-plugin/TtsFileSaverPlugin.kt native-plugin/TtsKeepAliveService.kt native-plugin/OnlineTts.kt native-plugin/SecureStore.kt native-plugin/PdfOcr.kt
 javac --release 21 -encoding UTF-8 -d "$WORK/kt" -cp "$ANDROID_JAR:$STUBS:$WORK/java:$WORK/kt" native-plugin/MainActivity.java
 
 echo "== 4/5 Biên dịch test (lớp giả cho android.util.Log / Voice) =="

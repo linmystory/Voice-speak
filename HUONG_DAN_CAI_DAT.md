@@ -599,3 +599,18 @@ trên một máy/engine cụ thể:
 - **Khóa API được mã hóa:** `native-plugin/SecureStore.kt` dùng AES-256-GCM với khóa trong Android Keystore; khóa API (Google/Azure) lưu mã hóa trong SharedPreferences riêng, **không còn nằm trong localStorage**. Khóa cũ dạng chữ thường tự chuyển sang kho an toàn rồi xóa bản cũ. Keystore lỗi thì dùng lại cách cũ.
 - Chưa làm: đọc PDF scan (OCR) và nhà cung cấp Viettel AI/Vbee (xem ghi chú cuối báo cáo).
 - Test mới: `node tests/store.test.js`, `node tests/gutenberg.test.js`; `tests/PluginLogicTests.kt` có kiểm tra SecureStore.
+
+## Sửa lỗi v4.0.1
+
+- Dòng gợi ý của ô nhập ghi "tối đa 25.000" trong khi giới hạn đã là 50.000: đã sửa.
+- Tìm Gutenberg báo "timeout": Gutendex (`gutendex.com`) thường phản hồi chậm. Nay chờ tối đa 40 giây; vẫn lỗi thì **tự chuyển sang danh mục chính thức của Gutenberg** (OPDS, `gutenberg.org/ebooks/search.opds/`) và tải ePub theo mẫu `gutenberg.org/ebooks/<số>.epub3.images`. Danh mục OPDS không lọc được ngôn ngữ, nên ngôn ngữ thật (để chọn giọng) lấy từ siêu dữ liệu `dc:language` của ePub sau khi tải.
+- Thông báo lỗi mạng gọn hơn: "Hết thời gian chờ máy chủ…" thay vì "timeout".
+- Lưu ý: Gutenberg dự kiến ngừng nguồn OPDS dạng XML trong năm 2027 (theo trang chính thức), khi đó cần chuyển sang OPDS2/JSON.
+
+## Đọc PDF scan (OCR) và sửa ngắt câu (v4.1)
+
+- **OCR:** PDF không có lớp chữ (ảnh chụp/scan) được nhận ra, app hỏi rồi nhận dạng chữ bằng **ML Kit Text Recognition** (bản dùng Google Play services, hỗ trợ chữ Latin gồm tiếng Việt). Native (`native-plugin/PdfOcr.kt`) vẽ từng trang bằng `PdfRenderer` (cạnh dài khoảng 2200 px), JS (`www/ocr.js`) nạp tệp theo mảnh 768 KB rồi gọi từng trang, có nút **Dừng OCR và dùng phần đã đọc**. PDF tối đa 60 MB. Kết quả đi qua bộ chia chương của truyện .txt; đọc xong cả tệp thì lưu lại (khóa `ocr:<tên>:<dung lượng>`) để mở lại không phải OCR.
+- **Công tắc OCR:** `OCR_ENABLED` ở đầu `scripts/patch_android.py`. Đặt `False` thì không chép `PdfOcr.kt`, không thêm thư viện ML Kit và không thêm meta-data: bản build giống v4.0.1. `MainActivity` đăng ký plugin bằng reflection nên tắt OCR vẫn biên dịch được. Script thêm `implementation "com.google.android.gms:play-services-mlkit-text-recognition:19.0.1"` và meta-data `com.google.mlkit.vision.DEPENDENCIES = ocr` (để Play services tải sẵn mô hình).
+- **Ngắt câu cho bảng, nhãn, thơ:** dòng PDF ngắn (tối đa 6 từ) không có dấu câu mà dòng sau cũng ngắn (tối đa 8 từ) được coi là một câu riêng, nên mỗi hàng bảng được đọc có ngắt nghỉ.
+- Kiểm thử bằng tệp mẫu thật trong `tests/fixtures/` (`node tests/samples.test.js`): PDF văn bản nhiều trang, bảng, biểu mẫu, hai PDF scan.
+- Lưu ý: stub ML Kit trong `tests/stubs/` do mình viết theo API đã biết để biên dịch kiểm tra `PdfOcr.kt`; chưa đối chiếu với thư viện thật.

@@ -41,6 +41,15 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private void registerOptionalPlugin(String simpleName) {
+        try {
+            registerPlugin((Class<? extends com.getcapacitor.Plugin>) Class.forName(getPackageName() + "." + simpleName));
+        } catch (Throwable ignored) {
+            // không có lớp này trong bản build: bỏ qua
+        }
+    }
+
     private void capture(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
         CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
@@ -63,6 +72,7 @@ public class MainActivity extends BridgeActivity {
                     " ở chế độ giới hạn (chỉ đọc bằng Web Speech API): " + t.getMessage(), t);
         }
         registerPlugin(ShareBox.class);
+        registerOptionalPlugin("PdfOcr"); // OCR: chỉ có khi script build bật OCR_ENABLED
         if (savedInstanceState == null) capture(getIntent());
         super.onCreate(savedInstanceState);
         // Nút Back của máy: hỏi trang web trước (window.__onBack trả true nếu đã tự xử lý, ví dụ đóng
